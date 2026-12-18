@@ -14,7 +14,7 @@ const AGENT_PROFILES = {
     role: 'BOSS',
     decorator: '@boss',
     specialty: 'Executive Director & Synthesizer',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-michael-boss'
   },
   Dr_Arxiv: {
@@ -23,7 +23,7 @@ const AGENT_PROFILES = {
     role: 'DISCOVERY',
     decorator: '@discovery_agent',
     specialty: 'Scientific Literature (FAISS + BM25Okapi RRF)',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-jim-academic'
   },
   Vera_Audit: {
@@ -32,7 +32,7 @@ const AGENT_PROFILES = {
     role: 'INTEGRITY',
     decorator: '@integrity_guardian',
     specialty: 'Retraction Watch & Safe-to-Cite Provenance Audit',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-dwight-auditor'
   },
   Data_Dex: {
@@ -41,7 +41,7 @@ const AGENT_PROFILES = {
     role: 'GAP RADAR',
     decorator: '@gap_analyst',
     specialty: 'Market Intelligence & Research Gap Radar',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-kelly-market'
   },
   Pam_Reproduce: {
@@ -50,7 +50,7 @@ const AGENT_PROFILES = {
     role: 'REPRO RUBRIC',
     decorator: '@reproducibility_inspector',
     specialty: '5-Factor Reproducibility Rubric & Benchmark Inspection',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-pam-repro'
   },
   Ryan_Consensus: {
@@ -59,7 +59,7 @@ const AGENT_PROFILES = {
     role: 'CONSENSUS',
     decorator: '@contradiction_engine',
     specialty: 'Empirical Contradictions, Divergence & Claim Matrix',
-    path: 'C:\\Users\\Codex_boy\\Desktop\\WAR\\AI Agent\\Research Agent',
+    path: '~/Autonomous-Research-Agent',
     pty: 'pty-ryan-consensus'
   }
 };
@@ -96,6 +96,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // 8. Connect Real-time SSE Stream
   connectEventStream();
+
+  // 9. Fetch Local Ollama Auto-Discovery & Multi-API Engine Status
+  fetchLlmStatus();
 
   // Select Kelly by default matching Munder Difflin screenshot
   selectAgent('Data_Dex');
@@ -374,6 +377,17 @@ function handleAgentEvent(evt) {
 
   // Update Dock Badges
   if (evt.agent_id) updateBadge(evt.agent_id, evt.status);
+
+  // Live refresh AI engine / load-balancer telemetry when updated
+  if (evt.data && (evt.data.llm_status || evt.data.llm_telemetry)) {
+    const snap = evt.data.llm_telemetry || evt.data.llm_status;
+    latestLlmStatus = snap;
+    renderLlmTopBar(snap);
+    const modal = document.getElementById('llm-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      renderLlmModal(snap);
+    }
+  }
 
   // Terminal Output
   const agentTag = (evt.agent_id || 'SYSTEM').toUpperCase();
@@ -1076,3 +1090,415 @@ window.dispatchResearch = dispatchResearch;
 window.selectAgent = selectAgent;
 window.renderDossier = renderDossier;
 window.renderResearchIntelligence = renderResearchIntelligence;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Multi-Provider AI Engines, Ollama Auto-Scan & Smart Load Manager UI
+// ─────────────────────────────────────────────────────────────────────────────
+let latestLlmStatus = null;
+
+async function fetchLlmStatus() {
+  try {
+    const res = await fetch('/api/llm/status');
+    const data = await res.json();
+    latestLlmStatus = data;
+    renderLlmTopBar(data);
+    const modal = document.getElementById('llm-modal');
+    if (modal && !modal.classList.contains('hidden')) {
+      renderLlmModal(data);
+    }
+    return data;
+  } catch (err) {
+    console.warn('LLM status check error:', err);
+    return null;
+  }
+}
+
+function renderLlmTopBar(status) {
+  const btn = document.getElementById('btn-llm-engines');
+  const label = document.getElementById('llm-top-label');
+  if (!btn || !label || !status) return;
+
+  const pool = status.active_pool || [];
+  if (pool.length > 0) {
+    btn.classList.remove('needs-setup');
+    btn.classList.add('ready');
+    const ollModel = status.ollama && status.ollama.primary_model ? `(${status.ollama.primary_model})` : '';
+    const labels = pool.map(p => p === 'ollama' ? `ollama${ollModel}` : p);
+    const lbTag = pool.length > 1 ? ` • Balanced ${pool.length}x` : '';
+    label.textContent = `AI: ${labels.join(' + ')}${lbTag}`;
+  } else {
+    btn.classList.remove('ready');
+    btn.classList.add('needs-setup');
+    label.textContent = 'AI: Setup API / Ollama';
+  }
+}
+
+async function openLlmModal() {
+  const modal = document.getElementById('llm-modal');
+  if (!modal) return;
+  modal.classList.remove('hidden');
+  if (latestLlmStatus) {
+    renderLlmModal(latestLlmStatus);
+  }
+  await fetchLlmStatus();
+}
+
+function closeLlmModal() {
+  const modal = document.getElementById('llm-modal');
+  if (modal) modal.classList.add('hidden');
+}
+
+function renderLlmModal(st) {
+  const body = document.getElementById('llm-modal-body');
+  if (!body || !st) return;
+
+  const oll = st.ollama || {};
+  const cloud = st.cloud_providers || [];
+  const pool = st.active_pool || [];
+  const dispatches = st.recent_dispatches || [];
+
+  const strategyBtns = [
+    { id: 'balanced', title: 'Smart Balanced (Distribute Across All Active Engines)' },
+    { id: 'local_first', title: 'Local-First (Ollama -> Cloud API Overflow)' },
+    { id: 'cloud_first', title: 'Cloud-First (APIs Balanced -> Ollama Backup)' }
+  ].map(s => `
+    <button class="strategy-btn ${st.strategy === s.id ? 'active' : ''}" onclick="setRoutingStrategy('${s.id}')">
+      ${escapeHtml(s.title)}
+    </button>
+  `).join('');
+
+  const rankedModels = oll.ranked_models || [];
+  let ollamaModelsHtml = '';
+  if (rankedModels.length > 0) {
+    ollamaModelsHtml = `
+      <div class="llm-input-row" style="align-items:center;">
+        <label style="font-family:var(--cth-font-mono);font-size:11px;font-weight:700;">Local Model Selector:</label>
+        <select class="llm-model-select" id="ollama-model-select" onchange="selectOllamaModel(this.value)">
+          <option value="auto_efficient" ${oll.mode === 'auto_efficient' ? 'selected' : ''}>
+            Auto-Select Most Efficient (${escapeHtml(oll.primary_model || 'auto')})
+          </option>
+          ${rankedModels.map(m => `
+            <option value="${escapeHtml(m.name)}" ${oll.mode === m.name ? 'selected' : ''}>
+              ${escapeHtml(m.name)} (${m.efficiency_score}/100 • ${m.param_b}B)
+            </option>
+          `).join('')}
+        </select>
+        <button class="llm-btn ${oll.user_enabled_pref ? 'primary' : ''}" onclick="toggleOllamaEnabled(${!oll.user_enabled_pref})">
+          ${oll.user_enabled_pref ? 'Enabled ✓' : 'Paused (Enable)'}
+        </button>
+      </div>
+      <table class="ollama-models-table">
+        <thead>
+          <tr>
+            <th>Model Tag</th>
+            <th>Size / Params</th>
+            <th>Quant</th>
+            <th>Warm State</th>
+            <th>Efficiency</th>
+            <th>Assigned Role & Fit</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rankedModels.map(m => `
+            <tr>
+              <td><strong>${escapeHtml(m.name)}</strong>${m.name === oll.primary_model ? ' ★' : ''}</td>
+              <td>${m.param_b}B (~${m.est_mem_gb}GB RAM)</td>
+              <td>${escapeHtml(m.quantization)}</td>
+              <td>${m.is_warm ? '<span class="llm-status-pill ok">WARM</span>' : '<span class="llm-status-pill">COLD</span>'}</td>
+              <td><strong>${m.efficiency_score}/100</strong></td>
+              <td>${escapeHtml(m.assigned_role || m.fit_note)}</td>
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    `;
+  } else {
+    ollamaModelsHtml = `
+      <div class="llm-feedback">
+        ${oll.installed
+          ? 'Ollama application detected on system, but no local models are downloaded yet. Run <code>ollama pull qwen2.5:7b</code> in terminal OR authenticate any Cloud API below to start.'
+          : 'Ollama executable not found on this machine. No problem — add any Cloud API key below (Google Gemini, Groq, OpenAI, or OpenRouter) to activate full multi-agent AI synthesis!'}
+      </div>
+    `;
+  }
+
+  const cloudCardsHtml = cloud.map(p => {
+    let statusClass = '';
+    let statusLabel = 'Awaiting Key';
+    if (p.in_cooldown) {
+      statusClass = 'warn';
+      statusLabel = `Cooldown ${p.cooldown_remaining_s}s`;
+    } else if (p.authenticated && p.enabled) {
+      statusClass = 'ok';
+      statusLabel = 'ACTIVE ✓';
+    } else if (p.authenticated && !p.enabled) {
+      statusClass = 'warn';
+      statusLabel = 'PAUSED';
+    } else if (p.last_error) {
+      statusClass = 'err';
+      statusLabel = 'ERROR';
+    }
+
+    return `
+      <div class="llm-provider-card ${p.authenticated && p.enabled ? 'is-active' : ''}" id="card-provider-${p.id}">
+        <div class="llm-provider-head">
+          <div>
+            <strong>${escapeHtml(p.display_name)}</strong>
+            <a href="${escapeHtml(p.signup_url)}" target="_blank" rel="noopener noreferrer" class="dossier-link" style="margin-left:5px;font-size:9.5px;">Get Key ↗</a>
+          </div>
+          <span class="llm-status-pill ${statusClass}">${escapeHtml(statusLabel)}</span>
+        </div>
+
+        <div class="llm-input-row">
+          <input
+            type="password"
+            class="llm-key-input"
+            id="input-key-${p.id}"
+            placeholder="${p.configured ? `Saved (${escapeHtml(p.masked_key)}) — enter new key to replace` : `Paste ${escapeHtml(p.env_var)}...`}"
+          />
+          <button class="llm-btn primary" onclick="saveCloudApiKey('${p.id}')">Verify &amp; Save</button>
+        </div>
+
+        <div class="llm-input-row">
+          <select class="llm-model-select" id="select-model-${p.id}" onchange="changeCloudModel('${p.id}', this.value)">
+            ${(p.available_models || []).map(m => `
+              <option value="${escapeHtml(m)}" ${p.selected_model === m ? 'selected' : ''}>${escapeHtml(m)}</option>
+            `).join('')}
+          </select>
+          ${p.authenticated ? `
+            <button class="llm-btn" onclick="toggleCloudProvider('${p.id}', ${!p.enabled})">
+              ${p.enabled ? 'Pause' : 'Resume'}
+            </button>
+            <button class="llm-btn danger" onclick="removeCloudProvider('${p.id}')" title="Remove Key">✕</button>
+          ` : ''}
+        </div>
+
+        <div class="llm-feedback ${p.last_error ? 'err' : (p.authenticated ? 'ok' : '')}" id="feedback-${p.id}">
+          ${escapeHtml(p.last_error || p.last_check_note || '')}
+          ${p.total_requests > 0 ? ` • Reqs: ${p.total_requests} (OK: ${p.success_count}, Avg: ${p.ewma_latency_ms}ms)` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const dispatchFeedHtml = dispatches.length > 0
+    ? dispatches.map(d => `
+        <div>
+          <strong>[${escapeHtml(d.agent_id)}]</strong> → <code>${escapeHtml(d.provider)}:${escapeHtml(d.model)}</code>
+          <span>(${escapeHtml(d.task_type)}, ${escapeHtml(d.reason)}, ${d.latency_ms}ms${d.failover ? ', FAILOVER' : ''})</span>
+        </div>
+      `).join('')
+    : '<div style="color:var(--cth-ink-500);">No AI dispatches recorded yet in this session. Dispatch a research query to watch Smart Manager distribute load across agents.</div>';
+
+  body.innerHTML = `
+    <!-- Section 1: Smart Load Manager -->
+    <div class="llm-section-card">
+      <div class="llm-section-top">
+        <span class="llm-section-title">1. Smart Load Manager &amp; Multi-Agent Dispatcher</span>
+        <span class="llm-status-pill ${pool.length > 0 ? 'ok' : 'warn'}">
+          Active Pool: ${pool.length > 0 ? escapeHtml(pool.join(', ')) : 'Offline Fallback Only'}
+        </span>
+      </div>
+      <div class="llm-strategy-bar">${strategyBtns}</div>
+      <div class="llm-meta-grid">
+        <div class="llm-meta-cell">Host Memory: <strong>${st.system_ram_gb} GB RAM</strong></div>
+        <div class="llm-meta-cell">Parallel Balancing: <strong>${st.load_balancing_active ? 'DISTRIBUTED ACTIVE' : 'Single / Standby'}</strong></div>
+        <div class="llm-meta-cell">Active Strategy: <strong>${escapeHtml(st.strategy)}</strong></div>
+      </div>
+      <div class="dispatch-feed">${dispatchFeedHtml}</div>
+    </div>
+
+    <!-- Section 2: Local Ollama System Auto-Scanner -->
+    <div class="llm-section-card">
+      <div class="llm-section-top">
+        <span class="llm-section-title">2. Local Ollama Auto-Discovery (System Files &amp; Daemon)</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span class="llm-status-pill ${oll.daemon_online && rankedModels.length > 0 ? 'ok' : 'warn'}">
+            ${escapeHtml(oll.status_label || 'Not scanned')}
+          </span>
+          <button class="llm-btn" onclick="rescanOllamaSystem()">🔍 Rescan System &amp; Connect</button>
+        </div>
+      </div>
+      <div class="llm-meta-grid">
+        <div class="llm-meta-cell">System Binary: <strong>${escapeHtml(oll.binary_path || 'Not found on system')}</strong></div>
+        <div class="llm-meta-cell">Daemon Endpoint: <strong>${escapeHtml(oll.host_url || 'http://127.0.0.1:11434')} (${oll.daemon_online ? 'ONLINE' : 'OFFLINE'})</strong></div>
+        <div class="llm-meta-cell">Efficient Model: <strong>${escapeHtml(oll.primary_model || 'None detected')}</strong></div>
+      </div>
+      ${ollamaModelsHtml}
+    </div>
+
+    <!-- Section 3: Multi-API Authentication Hub -->
+    <div class="llm-section-card">
+      <div class="llm-section-top">
+        <span class="llm-section-title">3. Multi-API Authentication Hub (Google Gemini, Groq, OpenAI, OpenRouter)</span>
+        <span style="font-family:var(--cth-font-mono);font-size:10px;color:var(--cth-ink-600);">
+          Add 1 or multiple APIs — Smart Manager distributes concurrent agents automatically!
+        </span>
+      </div>
+      <div class="llm-providers-grid">${cloudCardsHtml}</div>
+    </div>
+  `;
+}
+
+async function rescanOllamaSystem() {
+  try {
+    const body = document.getElementById('llm-modal-body');
+    if (body) {
+      const btn = body.querySelector('button[onclick="rescanOllamaSystem()"]');
+      if (btn) btn.textContent = 'Scanning...';
+    }
+    const res = await fetch('/api/llm/ollama/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ auto_start: true })
+    });
+    const data = await res.json();
+    latestLlmStatus = data;
+    renderLlmTopBar(data);
+    renderLlmModal(data);
+  } catch (err) {
+    console.error('Ollama rescan error:', err);
+  }
+}
+
+async function selectOllamaModel(modelVal) {
+  const res = await fetch('/api/llm/ollama/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: modelVal, enabled: true })
+  });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+    renderLlmModal(data.status);
+  }
+}
+
+async function toggleOllamaEnabled(enabled) {
+  const modelSelect = document.getElementById('ollama-model-select');
+  const currentModel = modelSelect ? modelSelect.value : 'auto_efficient';
+  const res = await fetch('/api/llm/ollama/select', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: currentModel, enabled })
+  });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+    renderLlmModal(data.status);
+  }
+}
+
+async function saveCloudApiKey(providerId) {
+  const input = document.getElementById(`input-key-${providerId}`);
+  const modelSel = document.getElementById(`select-model-${providerId}`);
+  const fb = document.getElementById(`feedback-${providerId}`);
+  const key = input ? input.value.trim() : '';
+  if (!key) {
+    if (fb) {
+      fb.className = 'llm-feedback err';
+      fb.textContent = 'Please paste a valid API key first.';
+    }
+    return;
+  }
+  if (fb) {
+    fb.className = 'llm-feedback';
+    fb.textContent = 'Authenticating key against live endpoint...';
+  }
+  try {
+    const res = await fetch('/api/llm/provider', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider_id: providerId,
+        api_key: key,
+        selected_model: modelSel ? modelSel.value : null
+      })
+    });
+    const data = await res.json();
+    if (data.status) {
+      latestLlmStatus = data.status;
+      renderLlmTopBar(data.status);
+      renderLlmModal(data.status);
+    }
+    const newFb = document.getElementById(`feedback-${providerId}`);
+    if (newFb) {
+      if (data.ok) {
+        newFb.className = 'llm-feedback ok';
+        newFb.textContent = `Authenticated & saved safely to .env (${data.masked_key})!`;
+      } else {
+        newFb.className = 'llm-feedback err';
+        newFb.textContent = data.error || 'Authentication failed.';
+      }
+    }
+  } catch (err) {
+    if (fb) {
+      fb.className = 'llm-feedback err';
+      fb.textContent = `Request failed: ${err.message}`;
+    }
+  }
+}
+
+async function toggleCloudProvider(providerId, enabled) {
+  const res = await fetch(`/api/llm/provider/${providerId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled })
+  });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+    renderLlmModal(data.status);
+  }
+}
+
+async function changeCloudModel(providerId, model) {
+  const res = await fetch(`/api/llm/provider/${providerId}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ selected_model: model })
+  });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+  }
+}
+
+async function removeCloudProvider(providerId) {
+  const res = await fetch(`/api/llm/provider/${providerId}`, { method: 'DELETE' });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+    renderLlmModal(data.status);
+  }
+}
+
+async function setRoutingStrategy(strategy) {
+  const res = await fetch('/api/llm/strategy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ strategy })
+  });
+  const data = await res.json();
+  if (data.status) {
+    latestLlmStatus = data.status;
+    renderLlmTopBar(data.status);
+    renderLlmModal(data.status);
+  }
+}
+
+window.openLlmModal = openLlmModal;
+window.closeLlmModal = closeLlmModal;
+window.rescanOllamaSystem = rescanOllamaSystem;
+window.selectOllamaModel = selectOllamaModel;
+window.toggleOllamaEnabled = toggleOllamaEnabled;
+window.saveCloudApiKey = saveCloudApiKey;
+window.toggleCloudProvider = toggleCloudProvider;
+window.changeCloudModel = changeCloudModel;
+window.removeCloudProvider = removeCloudProvider;
+window.setRoutingStrategy = setRoutingStrategy;

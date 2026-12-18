@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/static/style.css?v=2.0">
+  <link rel="stylesheet" href="/static/style.css?v=3.0">
 </head>
 <body>
   <div class="desktop-app">
@@ -16,10 +16,14 @@
       <div class="titlebar-left">
         <img src="/static/assets/logo-Dm_T1Oil.png" alt="Munder Difflin" class="app-logo" />
         <span class="app-name">Munder Difflin</span>
-        <span class="app-version">v0.4.3</span>
-        <span class="app-badge">auto mode on</span>
+        <span class="app-version">v0.5.0</span>
+        <span class="app-badge">smart load manager</span>
       </div>
       <div class="titlebar-right">
+        <!-- Multi-Provider AI & Ollama Auto-Discovery Button -->
+        <button class="win-btn llm-engine-btn" id="btn-llm-engines" onclick="if(window.openLlmModal)window.openLlmModal();" title="Configure Local Ollama & Multi-API Keys (Gemini, Groq, OpenAI, OpenRouter)">
+          <span class="llm-dot" id="llm-top-dot">●</span> <span id="llm-top-label">AI Engines: Scanning...</span>
+        </button>
         <!-- 2D Office Visual Toggle Button -->
         <button class="win-btn visual-toggle-btn active" id="btn-toggle-visual-top" onclick="if(window.toggleVisualMode)window.toggleVisualMode();" title="Toggle 2D Office Visual (ON/OFF)">
           <span class="vt-icon">🏢</span> <span class="vt-text">Visual: ON</span>
@@ -50,9 +54,10 @@
                 <span class="status-square">■</span> <span id="inspector-status-text">idle</span>
               </span>
             </div>
-            <div class="profile-path" id="inspector-path">C:\Users\Codex_boy\Desktop\WAR\AI Agent\Research Agent</div>
+            <div class="profile-path" id="inspector-path">~/Autonomous-Research-Agent</div>
           </div>
           <div class="profile-actions">
+            <button class="btn-micro" id="btn-open-llm-pane" onclick="if(window.openLlmModal)window.openLlmModal();" title="Open AI Engines & API Keys">⚙ engines</button>
             <button class="btn-micro active" id="btn-toggle-visual-pane" onclick="if(window.toggleVisualMode)window.toggleVisualMode();" title="Toggle 2D Office Visual ON/OFF"><span class="pane-vt-icon">👁️</span> visual</button>
           </div>
         </div>
@@ -78,6 +83,7 @@
           <button class="tab-btn" data-tab="integrity">🛡️ INTEGRITY</button>
           <button class="tab-btn" data-tab="conflicts">⚡ CONFLICTS</button>
           <button class="tab-btn" data-tab="evidence">📊 EVIDENCE</button>
+          <button class="tab-btn" data-tab="terminal">💻 PTY</button>
         </nav>
 
         <!-- Tab Content 1: Research Dossier Viewer (Primary Active Tab) -->
@@ -132,6 +138,21 @@
               <h3>📊 CLAIM-TO-EVIDENCE MATRIX</h3>
               <p>Deterministic Article 13 traceability linking claims directly to paper sections, quotes, and DOIs.</p>
             </div>
+          </div>
+        </div>
+
+        <!-- Tab Content 6: Live Streaming PTY Terminal & Routing Log -->
+        <div class="tab-content" id="tab-terminal">
+          <div class="pty-header">
+            <div class="pty-status"><span class="pty-live-dot">■</span> live - pty pty-kelly-market</div>
+            <div class="pty-zoom">
+              <button class="btn-zoom" id="btn-font-dec" title="Decrease font">-</button>
+              <span class="font-size-text">12px</span>
+              <button class="btn-zoom" id="btn-font-inc" title="Increase font">+</button>
+            </div>
+          </div>
+          <div class="terminal-screen" id="terminal-screen">
+            <div class="term-line dim">[HIVE] Autonomous Multi-Agent PTY initialized. Waiting for research query...</div>
           </div>
         </div>
 
@@ -254,9 +275,25 @@
     </footer>
   </div>
 
+  <!-- AI Engines & Smart Load Balancer Modal -->
+  <div class="llm-modal-backdrop hidden" id="llm-modal" onclick="if(event.target===this && window.closeLlmModal)window.closeLlmModal();">
+    <div class="llm-modal-window" role="dialog" aria-modal="true" aria-labelledby="llm-modal-title">
+      <header class="llm-modal-header">
+        <div class="llm-modal-title-wrap">
+          <span class="llm-modal-badge">SMART MANAGER</span>
+          <h2 id="llm-modal-title">AI Engines, Local Ollama Auto-Scan &amp; Multi-API Hub</h2>
+        </div>
+        <button class="win-btn llm-close-btn" onclick="if(window.closeLlmModal)window.closeLlmModal();" title="Close">✕</button>
+      </header>
+      <div class="llm-modal-body" id="llm-modal-body">
+        <div class="intel-empty">Scanning local system files for Ollama and checking API authentication state...</div>
+      </div>
+    </div>
+  </div>
+
   <!-- Authentic scripts: avatar generator loaded first -->
-  <script src="/static/assets/avatar-generator.js?v=2.0"></script>
-  <script src="/static/office-canvas.js?v=2.0"></script>
-  <script src="/static/app.js?v=2.0"></script>
+  <script src="/static/assets/avatar-generator.js?v=3.0"></script>
+  <script src="/static/office-canvas.js?v=3.0"></script>
+  <script src="/static/app.js?v=3.0"></script>
 </body>
 </html>

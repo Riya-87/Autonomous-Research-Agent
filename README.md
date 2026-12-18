@@ -19,12 +19,13 @@ An autonomous, multi-agent research intelligence platform designed to replace un
    - EU AI Act Article 13 Cryptographic Provenance Ledger
 5. The 17-Part Academic Intelligence Dossier Specification
 6. Visual 2D Office Floor and Interactive Interface
-7. Installation, Setup, and Execution Guide
-8. API Endpoints and Real-Time Event Protocols
-9. Repository Directory Structure
-10. Hardware Sizing and Total Cost of Ownership (TCO) Analysis
-11. Verification and Testing
-12. Citation and License
+7. Hybrid AI Engine and Smart Load-Balanced Manager (`llm_manager.py`)
+8. Installation, Setup, and Execution Guide
+9. API Endpoints and Real-Time Event Protocols
+10. Repository Directory Structure
+11. Hardware Sizing and Total Cost of Ownership (TCO) Analysis
+12. Verification and Testing
+13. Citation and License
 
 ---
 
@@ -249,15 +250,33 @@ The frontend provides a dual-view interface:
    - Split-screen navigation and outline jumper across all 17 parts.
    - Token placeholder architecture ensuring all external links, DOIs, and documentation manuals are 100% clickable with `target="_blank"`.
    - Complete Markdown table formatting with pipe sanitization.
-4. **Specialized Intelligence Tabs:**
+4. **Specialized Intelligence Tabs & Engine Manager:**
    - *Evidence & Provenance Tab:* Article 13 claim-to-evidence cards with quoted spans, RRF scores, and direct platform links.
    - *Integrity & Audit Tab:* Retraction Watch certification cards.
    - *Gaps Radar Tab:* Prioritized empirical gap cards with scarcity metrics.
    - *Contradictions Tab:* Polarity comparison views contrasting supporting vs. contrasting literature.
+   - *AI Engines & Smart Load Manager Modal:* Auto-discovers local Ollama installations/models, authenticates cloud APIs (Google Gemini, Groq, OpenAI, OpenRouter), and displays live load-balanced task routing across agents.
 
 ---
 
-## 7. Installation, Setup, and Execution Guide
+## 7. Hybrid AI Engine & Smart Load-Balanced Manager (`llm_manager.py`)
+
+The platform automatically discovers and orchestrates local and cloud AI inference backends without manual configuration files:
+
+1. **Local Ollama Auto-Discovery (`discover_ollama`):**
+   - Scans `PATH`, Windows/macOS/Linux installation directories, and model manifest folders.
+   - Probes `http://127.0.0.1:11434` and auto-starts `ollama serve` gently when installed on the host.
+   - **Efficiency Model Scorer (`rank_ollama_models`):** Filters out embedding-only models, measures host RAM, evaluates parameter counts and quantization (`Q4_K_M`/`Q5_K_M`) plus warm status (`/api/ps`), and automatically activates the highest-scoring primary model alongside a qualified fast companion worker.
+2. **Multi-API Authentication Hub:**
+   - Supports **Google Gemini** (`GEMINI_API_KEY`), **Groq Cloud** (`GROQ_API_KEY`), **OpenAI** (`OPENAI_API_KEY`), and **OpenRouter** (`OPENROUTER_API_KEY`).
+   - Keys are verified live against provider model endpoints, persisted safely in `.env` (gitignored), and returned to the UI strictly in masked form.
+3. **Smart Manager Workload Balancer:**
+   - Strategies: `balanced` (default), `local_first`, and `cloud_first`.
+   - Distributes concurrent worker agents (`Dr_Arxiv`, `Data_Dex`, `Vera_Audit`, `Pam_Reproduce`, `Ryan_Consensus`) and parallel 17-part synthesis batches (`The_Boss`) across all healthy backends using in-flight concurrency tracking, EWMA latency, and automatic cooldown failover on HTTP 429 or transient errors.
+
+---
+
+## 8. Installation, Setup, and Execution Guide
 
 ### Prerequisites
 - Python 3.10, 3.11, 3.12, 3.13, or 3.14
@@ -275,62 +294,73 @@ cd Autonomous-Research-Agent
 pip install -r requirements.txt
 ```
 
-*(Note: The core dependencies are `fastapi`, `uvicorn`, `pydantic`, and `numpy`. `faiss-cpu` and `rank-bm25` are optional; the engine includes built-in pure-Python vector and BM25 fallbacks if pre-compiled C++ binaries are not present.)*
-
 ### Step 3: Run the Application
 Start the server using the entrypoint script:
 ```bash
 python run.py
 ```
-*(On Windows, you can also double-click `start.bat`)*
+*(Or use `npm run dev`, or double-click `start.bat` on Windows)*
 
 ### Step 4: Access the Interface
 Open your web browser and navigate to:
 ```
 http://127.0.0.1:8000
 ```
-The browser will open automatically upon startup.
+Click **`AI: Setup API / Ollama`** in the top-right titlebar at any time to review auto-discovered Ollama models or add Google Gemini / Groq / OpenAI / OpenRouter keys.
 
 ---
 
-## 8. API Endpoints and Real-Time Event Protocols
+## 9. API Endpoints and Real-Time Event Protocols
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/research/dispatch` | Dispatches an autonomous research inquiry. Accepts `{"query": "string"}`. |
-| `GET` | `/api/events` | Real-time Server-Sent Events (SSE) stream broadcasting live agent progress and state transitions. |
+| `POST` | `/api/research` | Dispatches an autonomous research inquiry. Accepts `{"query": "string"}`. |
+| `GET` | `/api/office/events` | Real-time Server-Sent Events (SSE) stream broadcasting live agent progress and routing updates. |
 | `GET` | `/api/research/latest` | Retrieves the cached payload of the most recently synthesized research dossier. |
-| `POST` | `/api/ingest` | Ingests custom user-provided documents into the vector index. Accepts title, citation code, and text content. |
+| `POST` | `/api/ingest` | Ingests custom user-provided documents into the vector index. Accepts `doc_id`, `title`, and `content`. |
+| `GET` | `/api/llm/status` | Returns local Ollama detection, efficiency scores, masked cloud API status, and routing telemetry. |
+| `POST` | `/api/llm/ollama/scan` | Rescans host system files and daemon for Ollama installations and downloaded models. |
+| `POST` | `/api/llm/ollama/select` | Selects `"auto_efficient"` or a specific local Ollama model and toggles local usage. |
+| `POST` | `/api/llm/provider` | Verifies and saves a cloud API key (`google`, `groq`, `openai`, `openrouter`) safely into `.env`. |
+| `PATCH` | `/api/llm/provider/{id}` | Enables/pauses an authenticated provider or changes its selected model. |
+| `DELETE` | `/api/llm/provider/{id}` | Removes a stored provider key from `.env` and deactivates it. |
+| `POST` | `/api/llm/strategy` | Switches Smart Manager routing strategy (`balanced`, `local_first`, `cloud_first`). |
 | `GET` | `/` | Serves the single-page application interface. |
 
 ---
 
-## 9. Repository Directory Structure
+## 10. Repository Directory Structure
 
 ```
 Autonomous-Research-Agent/
+|-- .github/
+|   |-- workflows/ci.yml       # Automated GitHub Actions validation pipeline
+|   |-- PULL_REQUEST_TEMPLATE.md
+|   `-- ISSUE_TEMPLATE/
 |-- backend/
-|   |-- agents.py              # The Boss and 5 specialized worker definitions & 17-part dossier generator
+|   |-- agents.py              # The Boss, 5 specialized workers & distributed 17-part synthesis
 |   |-- decorators.py          # Python decorator definitions (@boss, @discovery_agent, event_bus)
-|   |-- rag_engine.py          # Ingestion engine across 5 platforms, FAISS, BM25, RRF, Retraction Watch
-|   `-- server.py              # FastAPI server, REST routes, and Server-Sent Events (SSE) stream
+|   |-- llm_manager.py         # Ollama auto-discovery, multi-API auth & Smart Load Balancer
+|   |-- rag_engine.py          # Multi-platform ingestion, FAISS, BM25, RRF, Retraction & Gap engines
+|   `-- server.py              # FastAPI server, REST routes, startup discovery & SSE stream
 |-- frontend/
-|   |-- index.html             # Main single-page application markup
-|   |-- style.css              # Typography, layout, split-view dossier styles, retro theme
-|   |-- app.js                 # Event stream consumer, markdown parser, dossier navigation
+|   |-- index.html             # Single-page UI with AI Engines modal & streaming PTY terminal
+|   |-- style.css              # Typography, layout, split-view dossier & modal styles
+|   |-- app.js                 # SSE consumer, link placeholder parser & AI Engine UI controller
 |   |-- office-canvas.js       # HTML5 canvas 2D office floor manager
 |   |-- sprite-engine.js       # Sprite pathfinding, animations, and desk coordinates
 |   `-- assets/                # Tileset textures, floor maps, and icon fonts
+|-- tests/                     # Cross-platform unittest suite executed in CI
+|-- package.json               # npm run dev / start scripts
 |-- requirements.txt           # Python dependency definitions
 |-- run.py                     # Root execution script (starts server and opens browser)
 |-- start.bat                  # One-click Windows execution batch script
-|-- PRESENTATION_5MIN.txt      # 5-minute presentation speaking script and cheat sheet
 `-- README.md                  # Comprehensive architectural and technical documentation
 ```
 
 ---
 
-## 10. Hardware Sizing and Total Cost of Ownership (TCO) Analysis
+## 11. Hardware Sizing and Total Cost of Ownership (TCO) Analysis
 
 ### Hardware Cluster Profiles
 
@@ -347,27 +377,31 @@ Autonomous-Research-Agent/
 ```
 
 ### Total Cost of Ownership (TCO) Comparison
-Transitioning from proprietary cloud-hosted API services to self-hosted, quantized execution yields an estimated **50% to 65% reduction in 3-year Total Cost of Ownership**. It replaces unpredictable per-token operational expenditures with fixed, amortizable hardware capital investments while maintaining absolute data sovereignty within private network perimeters.
+Transitioning from proprietary cloud-hosted API services to self-hosted, quantized local execution via Ollama yields an estimated **50% to 65% reduction in 3-year Total Cost of Ownership** while keeping sensitive queries inside private network perimeters.
 
 ---
 
-## 11. Verification and Testing
+## 12. Verification and Testing
 
-To verify the end-to-end pipeline, run the automated integration test:
+Run the cross-platform test suite locally:
+```bash
+python -m unittest discover -s tests -v
+```
+
+Validate backend bytecode compilation and frontend syntax:
+```bash
+python -m compileall -q backend/
+node --check frontend/app.js
+```
+
+To run the full multi-platform integration check:
 ```bash
 python test_full_research.py
 ```
 
-This test:
-1. Dispatches a live technical inquiry across all 5 platforms.
-2. Coordinates all 6 analytical agents through task decomposition, retrieval, and verification.
-3. Validates that all 17 parts of the academic dossier are synthesized.
-4. Confirms that each major analytical section exceeds the 850-word threshold.
-5. Verifies that all primary source URLs and DOIs resolve properly.
-
 ---
 
-## 12. Citation and License
+## 13. Citation and License
 
 ### Citation
 If you use this autonomous research architecture in academic work or enterprise systems, please cite:
