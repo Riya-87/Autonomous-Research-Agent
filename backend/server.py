@@ -4,7 +4,8 @@ FastAPI Server: SSE Event Streaming, Research API, Document Ingestion, and Stati
 import asyncio
 import json
 import os
-from typing import Dict, Any, List
+from contextlib import asynccontextmanager
+from typing import Dict, Any, List, Optional
 from fastapi import FastAPI, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, FileResponse
@@ -15,12 +16,25 @@ try:
     from backend.decorators import event_bus, registry
     from backend.rag_engine import rag_store
     from backend.agents import run_full_office_research
+    from backend.llm_manager import llm_manager
 except ImportError:
     from decorators import event_bus, registry
     from rag_engine import rag_store
     from agents import run_full_office_research
+    from llm_manager import llm_manager
 
-app = FastAPI(title="Munder Difflin Research Hive", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
+    # Auto-detect local Ollama installation/models on startup without blocking reloader
+    try:
+        await llm_manager.discover_ollama(auto_start=True)
+    except Exception:
+        pass
+    yield
+
+
+app = FastAPI(title="Munder Difflin Research Hive", version="1.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,6 +54,26 @@ class IngestRequest(BaseModel):
     title: str
     content: str
     collection: str = "academic_papers"
+
+class ProviderAuthRequest(BaseModel):
+    provider_id: str
+    api_key: str
+    selected_model: Optional[str] = None
+    custom_base_url: Optional[str] = None
+
+class ProviderPatchRequest(BaseModel):
+    enabled: Optional[bool] = None
+    selected_model: Optional[str] = None
+
+class OllamaScanRequest(BaseModel):
+    auto_start: bool = True
+
+class OllamaSelectRequest(BaseModel):
+    model: str = "auto_efficient"
+    enabled: Optional[bool] = None
+
+class StrategyRequest(BaseModel):
+    strategy: str
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 1. Server-Sent Events (SSE) Endpoint for Real-time UI updates
@@ -151,6 +185,61 @@ async def list_collections():
             "documents": list(set(chunk.doc_id for chunk in c.chunks))
         }
     return cols
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 4b. Multi-Provider AI Engines & Smart Load Balancer API
+# ─────────────────────────────────────────────────────────────────────────────
+
+@app.get("/api/llm/status")
+async def get_llm_status():
+    """Returns live Ollama auto-detection, authenticated Cloud APIs (masked), and load balancer telemetry."""
+    return llm_manager.get_status()
+
+@app.post("/api/llm/ollama/scan")
+async def scan_ollama_system(req: Optional[OllamaScanRequest] = None):
+    """Scans system binaries, disk manifests, and HTTP daemon to auto-connect Ollama."""
+    auto_start = req.auto_start if req else True
+    await llm_manager.discover_ollama(auto_start=auto_start)
+    return llm_manager.get_status()
+
+@app.post("/api/llm/ollama/select")
+async def select_ollama_model(req: OllamaSelectRequest):
+    """Switches between automatic efficient selection or a manual Ollama model."""
+    res = llm_manager.configure_provider("ollama", enabled=req.enabled, selected_model=req.model)
+    return {**res, "status": llm_manager.get_status()}
+
+@app.post("/api/llm/provider")
+async def authenticate_cloud_provider(req: ProviderAuthRequest):
+    """Verifies an API key (Google Gemini, Groq, OpenAI, OpenRouter), saves safely to .env, and activates it."""
+    res = await llm_manager.authenticate_provider(
+        provider_id=req.provider_id,
+        api_key=req.api_key,
+        selected_model=req.selected_model,
+        custom_base_url=req.custom_base_url,
+    )
+    return {**res, "status": llm_manager.get_status()}
+
+@app.patch("/api/llm/provider/{provider_id}")
+async def patch_cloud_provider(provider_id: str, req: ProviderPatchRequest):
+    """Toggles a provider on/off or switches its active model."""
+    res = llm_manager.configure_provider(
+        provider_id=provider_id,
+        enabled=req.enabled,
+        selected_model=req.selected_model,
+    )
+    return {**res, "status": llm_manager.get_status()}
+
+@app.delete("/api/llm/provider/{provider_id}")
+async def remove_cloud_provider(provider_id: str):
+    """Removes a stored API key from .env and deactivates the provider."""
+    res = llm_manager.remove_provider(provider_id)
+    return {**res, "status": llm_manager.get_status()}
+
+@app.post("/api/llm/strategy")
+async def set_load_balancer_strategy(req: StrategyRequest):
+    """Updates the Smart Manager workload balancing strategy."""
+    res = llm_manager.set_strategy(req.strategy)
+    return {**res, "status": llm_manager.get_status()}
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 5. Static Frontend Serving
