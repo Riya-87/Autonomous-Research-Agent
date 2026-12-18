@@ -6,6 +6,10 @@ __pycache__/
 
 # Environments
 .env
+.env.*
+data/llm_preferences.json
+data/*.db
+data/*.json
 .venv
 env/
 venv/
