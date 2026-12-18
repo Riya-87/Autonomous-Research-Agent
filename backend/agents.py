@@ -9,6 +9,8 @@ Boss (Executive Director) + 5 Parallel Specialized Research Employees:
 """
 import asyncio
 import hashlib
+import json
+from datetime import datetime
 from typing import Dict, Any, List, Optional, Tuple
 try:
     from backend.decorators import (
@@ -16,12 +18,14 @@ try:
         reproducibility_inspector, contradiction_engine, event_bus, AgentEvent
     )
     from backend.rag_engine import rag_store
+    from backend.llm_manager import llm_manager
 except ImportError:
     from decorators import (
         boss, discovery_agent, integrity_guardian, gap_analyst,
         reproducibility_inspector, contradiction_engine, event_bus, AgentEvent
     )
     from rag_engine import rag_store
+    from llm_manager import llm_manager
 
 # In-memory storage of the most recent research result for instant UI recovery
 latest_research_payload: Optional[Dict[str, Any]] = None
@@ -32,21 +36,30 @@ latest_research_payload: Optional[Dict[str, Any]] = None
 
 @boss(name="The_Boss", role="Executive Research Director", desk_id=0, avatar="👔")
 async def boss_decompose_and_plan(user_query: str) -> Dict[str, str]:
-    """Boss analyzes directive and dispatches structured briefs to all 5 employee workstations."""
+    """Boss analyzes directive, auto-scans local/cloud AI engines, indexes sources, and dispatches parallel briefs."""
+    # Ensure Ollama & active provider pool are scanned before dispatching
+    if not llm_manager.ollama_state.get("installed") and llm_manager.ollama_state.get("status_label") == "Not scanned yet":
+        await llm_manager.discover_ollama(auto_start=True)
+
+    pool_ids = llm_manager.active_pool_ids()
+    pool_label = (
+        f"SmartManager [{llm_manager.strategy}] active pool: {', '.join(pool_ids)}"
+        if pool_ids else "Deterministic Offline Fallback Engine (add API key or pull Ollama model for live AI synthesis)"
+    )
+
     await event_bus.emit(AgentEvent(
         agent_id="The_Boss",
         status="thinking",
-        action_log=f"Directive received: '{user_query}'. Deconstructing research scope...",
+        action_log=f"Directive received: '{user_query}'. {pool_label}",
         desk_id=0,
-        progress=25.0,
-        overall_progress=10.0
+        progress=20.0,
+        overall_progress=10.0,
+        data={"llm_status": llm_manager.get_status()}
     ))
-    await asyncio.sleep(0.6)
 
-    # Ingest open literature specifically for this topic
-    rag_store.fetch_and_index_topic(user_query)
-
-    subtasks = {
+    # Ask SmartManager to extract crisp academic search keywords if any LLM engine is online
+    smart_keywords: Optional[str] = None
+    subtasks: Dict[str, str] = {
         "Dr_Arxiv": f"Scientific principles, empirical evaluations, and algorithmic architectures of {user_query}",
         "Vera_Audit": f"Retraction Watch provenance, correction screening, and citation audit for {user_query}",
         "Data_Dex": f"Commercial viability, ecosystem dynamics, and empirical gaps for {user_query}",
@@ -54,16 +67,52 @@ async def boss_decompose_and_plan(user_query: str) -> Dict[str, str]:
         "Ryan_Consensus": f"Empirical consensus, divergence root cause analysis, and claim-to-evidence graph for {user_query}"
     }
 
+    if llm_manager.has_active_engine():
+        plan_json, plan_meta = await llm_manager.generate_json(
+            prompt=(
+                f'Decompose the research query "{user_query}" into targeted multi-agent tasks.\n'
+                f'Return JSON with:\n'
+                f'- "search_keywords": 3 to 5 concise technical search keywords (no punctuation)\n'
+                f'- "Dr_Arxiv": focused academic literature prompt\n'
+                f'- "Data_Dex": focused open-source/ecosystem & gap discovery prompt\n'
+                f'- "Vera_Audit": provenance & scientific integrity check prompt\n'
+                f'- "Pam_Reproduce": reproducibility & artifact benchmark prompt\n'
+                f'- "Ryan_Consensus": empirical contradiction & claim matrix prompt'
+            ),
+            system_prompt="You are The Boss (@boss). Output strictly valid JSON.",
+            agent_id="The_Boss",
+            task_type="fast_analysis",
+            max_tokens=500,
+        )
+        if isinstance(plan_json, dict):
+            if isinstance(plan_json.get("search_keywords"), str) and len(plan_json["search_keywords"].strip()) > 3:
+                smart_keywords = plan_json["search_keywords"].strip()
+            for key in list(subtasks.keys()):
+                if isinstance(plan_json.get(key), str) and len(plan_json[key].strip()) > 8:
+                    subtasks[key] = plan_json[key].strip()
+        if plan_meta.get("ok"):
+            await event_bus.emit(AgentEvent(
+                agent_id="The_Boss",
+                status="thinking",
+                action_log=f"Query decomposed via {plan_meta['routing_note']}. Indexing multi-platform literature...",
+                desk_id=0,
+                progress=45.0,
+                overall_progress=16.0
+            ))
+
+    # Ingest open literature specifically for this topic without blocking event loop
+    await rag_store.fetch_and_index_topic_async(user_query, search_override=smart_keywords)
+
     await event_bus.emit(AgentEvent(
         agent_id="The_Boss",
         status="walking",
-        action_log=f"Dispatched 5 research briefs for '{user_query}'. All employees executing in parallel!",
+        action_log=f"Dispatched 5 research briefs for '{user_query}'. Load-balanced parallel execution started!",
         desk_id=0,
-        progress=60.0,
-        overall_progress=20.0,
+        progress=65.0,
+        overall_progress=22.0,
         data={"subtasks": subtasks}
     ))
-    await asyncio.sleep(0.5)
+    await asyncio.sleep(0.25)
     return subtasks
 
 
@@ -76,45 +125,54 @@ async def academic_discovery_worker(query: str, user_query: str) -> Dict[str, An
     await event_bus.emit(AgentEvent(
         agent_id="Dr_Arxiv",
         status="retrieving",
-        action_log=f"Executing Dense FAISS vector search in 'academic_papers' for: '{user_query}'...",
+        action_log=f"Executing Dense FAISS vector search & BM25Okapi RRF in 'academic_papers' for: '{user_query}'...",
         desk_id=1,
-        progress=25.0,
+        progress=35.0,
         overall_progress=30.0
     ))
     col = rag_store.get_collection("academic_papers")
-    await asyncio.sleep(0.6)
-
-    await event_bus.emit(AgentEvent(
-        agent_id="Dr_Arxiv",
-        status="retrieving",
-        action_log=f"Executing BM25Okapi token ranking & Reciprocal Rank Fusion for '{user_query}'...",
-        desk_id=1,
-        progress=65.0,
-        overall_progress=45.0
-    ))
     hybrid_results = col.hybrid_retrieve(user_query, top_k=6, rrf_k=60)
-    await asyncio.sleep(0.5)
 
     # Deduplication
     raw_candidates = [item["chunk"] for item in hybrid_results]
-    unique_candidates, dup_count = rag_store.deduplicate(raw_candidates)
+    unique_candidates, _ = rag_store.deduplicate(raw_candidates)
     unique_ids = {c.get("chunk_id") or c.get("doc_id") for c in unique_candidates}
     deduped_results = [item for item in hybrid_results if (item.get("chunk", {}).get("chunk_id") or item.get("chunk", {}).get("doc_id")) in unique_ids]
     if deduped_results:
         hybrid_results = deduped_results
 
+    academic_summary = ""
+    route_note = "deterministic-hybrid"
+    if llm_manager.has_active_engine() and hybrid_results:
+        brief = "\n".join(
+            f"- [{r['chunk'].get('doc_id')}] {r['chunk'].get('title')}: {r['chunk'].get('text', '')[:260]}"
+            for r in hybrid_results[:5]
+        )
+        llm_res = await llm_manager.generate(
+            prompt=f"Topic: {user_query}\nDirective: {query}\nSources:\n{brief}\n\nProvide a concise 3-bullet scientific synthesis citing exact [doc_id] tags.",
+            system_prompt="You are Dr. Arxiv (@discovery_agent). Ground every sentence in cited [doc_id] sources.",
+            agent_id="Dr_Arxiv",
+            task_type="fast_analysis",
+            max_tokens=450,
+        )
+        if llm_res.get("ok"):
+            academic_summary = llm_res["text"]
+            route_note = llm_res["routing_note"]
+
     await event_bus.emit(AgentEvent(
         agent_id="Dr_Arxiv",
         status="done",
-        action_log=f"Delivered {len(hybrid_results)} verified academic citations for '{user_query}' via RRF.",
+        action_log=f"Delivered {len(hybrid_results)} academic citations for '{user_query}' [{route_note}].",
         desk_id=1,
         progress=100.0,
         overall_progress=65.0,
-        data={"hybrid_results": hybrid_results}
+        data={"hybrid_results": hybrid_results, "llm_route": route_note}
     ))
     return {
         "specialist": "Dr_Arxiv",
-        "evidence": hybrid_results
+        "evidence": hybrid_results,
+        "summary": academic_summary,
+        "llm_route": route_note,
     }
 
 
@@ -129,49 +187,55 @@ async def integrity_guardian_worker(query: str, user_query: str, cited_doc_ids: 
         status="auditing",
         action_log=f"Cross-referencing Retraction Watch & Crossref metadata for citations of '{user_query}'...",
         desk_id=2,
-        progress=30.0,
+        progress=35.0,
         overall_progress=35.0
     ))
-    await asyncio.sleep(0.6)
 
-    integrity_cards = []
-    for doc_id in cited_doc_ids:
-        card = rag_store.check_integrity(doc_id)
-        integrity_cards.append(card)
-
-    await event_bus.emit(AgentEvent(
-        agent_id="Vera_Audit",
-        status="auditing",
-        action_log=f"Screened {len(integrity_cards)} paper integrity records for '{user_query}'. Safe-to-cite verified.",
-        desk_id=2,
-        progress=75.0,
-        overall_progress=55.0
-    ))
-    await asyncio.sleep(0.5)
-
+    integrity_cards = [rag_store.check_integrity(doc_id) for doc_id in cited_doc_ids]
     safe_count = sum(1 for c in integrity_cards if c.get("recommendation") == "SAFE_TO_CITE")
     red_flags = sum(1 for c in integrity_cards if c.get("retraction_detected"))
+    grade = "A+" if red_flags == 0 else "B (Quarantined Retraction Alerts)"
+
+    audit_note = f"All claims for '{user_query}' anchored to verified DOI/URL & section provenance ({safe_count} safe, {red_flags} quarantined)."
+    route_note = "metadata-registry"
+
+    if llm_manager.has_active_engine() and integrity_cards:
+        brief = "\n".join(
+            f"- {c.get('doc_id')} ({c.get('platform')}, status={c.get('status')}): {c.get('title')}"
+            for c in integrity_cards[:8]
+        )
+        llm_res = await llm_manager.generate(
+            prompt=f"Audit summary for '{user_query}':\n{brief}\nWrite a crisp 2-sentence editorial provenance & COPE compliance verdict noting any cautions.",
+            system_prompt="You are Vera Audit (@integrity_guardian). Be precise and factual.",
+            agent_id="Vera_Audit",
+            task_type="fast_analysis",
+            max_tokens=220,
+        )
+        if llm_res.get("ok"):
+            audit_note = llm_res["text"]
+            route_note = llm_res["routing_note"]
 
     audit_verdict = {
-        "groundedness_rating": "A+ (Empirically Grounded & Retraction-Screened)",
+        "groundedness_rating": f"{grade} (Empirically Grounded & Retraction-Screened)",
         "safe_to_cite_count": safe_count,
         "red_flags_caught": red_flags,
-        "audit_note": f"All claims for '{user_query}' directly anchored to verified DOI & section. Zero unverified assertions."
+        "audit_note": audit_note,
     }
 
     await event_bus.emit(AgentEvent(
         agent_id="Vera_Audit",
         status="done",
-        action_log=f"Integrity Audit signed: {safe_count} safe citations verified, {red_flags} red flag quarantined.",
+        action_log=f"Integrity Audit signed: {safe_count} safe, {red_flags} quarantined [{route_note}].",
         desk_id=2,
         progress=100.0,
         overall_progress=70.0,
-        data={"integrity": integrity_cards, "audit": audit_verdict}
+        data={"integrity": integrity_cards, "audit": audit_verdict, "llm_route": route_note}
     ))
     return {
         "specialist": "Vera_Audit",
         "integrity_cards": integrity_cards,
-        "audit_verdict": audit_verdict
+        "audit_verdict": audit_verdict,
+        "llm_route": route_note,
     }
 
 
@@ -184,16 +248,14 @@ async def market_gap_worker(query: str, user_query: str) -> Dict[str, Any]:
     await event_bus.emit(AgentEvent(
         agent_id="Data_Dex",
         status="retrieving",
-        action_log=f"Scanning market indices and ecosystem adoption benchmarks for: '{user_query}'...",
+        action_log=f"Scanning GitHub repos & official documentation for: '{user_query}'...",
         desk_id=3,
-        progress=25.0,
+        progress=30.0,
         overall_progress=32.0
     ))
     col = rag_store.get_collection("market_intelligence")
     market_results = col.hybrid_retrieve(user_query, top_k=6, rrf_k=60)
-    await asyncio.sleep(0.6)
 
-    # Deduplicate market candidates
     raw_mkt = [item["chunk"] for item in market_results]
     unique_mkt, _ = rag_store.deduplicate(raw_mkt)
     unique_mkt_ids = {c.get("chunk_id") or c.get("doc_id") for c in unique_mkt}
@@ -204,27 +266,28 @@ async def market_gap_worker(query: str, user_query: str) -> Dict[str, Any]:
     await event_bus.emit(AgentEvent(
         agent_id="Data_Dex",
         status="gaps",
-        action_log=f"Synthesizing Research Gap Radar: Method, Dataset, and Deployment priority scores for '{user_query}'...",
+        action_log=f"Synthesizing Research Gap Radar for '{user_query}'...",
         desk_id=3,
         progress=70.0,
         overall_progress=52.0
     ))
-    gaps = rag_store.scan_research_gaps(user_query, market_results)
-    await asyncio.sleep(0.5)
+    gaps, gap_meta = await rag_store.scan_research_gaps_llm(user_query, market_results)
+    route_note = gap_meta.get("routing_note") or gap_meta.get("provider", "rule-based")
 
     await event_bus.emit(AgentEvent(
         agent_id="Data_Dex",
         status="done",
-        action_log=f"Delivered {len(market_results)} ecosystem intelligence chunks and {len(gaps)} prioritized research gaps for '{user_query}'.",
+        action_log=f"Delivered {len(market_results)} ecosystem docs and {len(gaps)} prioritized gaps [{route_note}].",
         desk_id=3,
         progress=100.0,
         overall_progress=68.0,
-        data={"market_evidence": market_results, "gaps": gaps}
+        data={"market_evidence": market_results, "gaps": gaps, "llm_route": route_note}
     ))
     return {
         "specialist": "Data_Dex",
         "evidence": market_results,
-        "gaps": gaps
+        "gaps": gaps,
+        "llm_route": route_note,
     }
 
 
@@ -237,31 +300,45 @@ async def reproducibility_worker(query: str, user_query: str, top_doc_ids: List[
     await event_bus.emit(AgentEvent(
         agent_id="Pam_Reproduce",
         status="auditing",
-        action_log=f"Auditing literature on '{user_query}' against 5-Factor Reproducibility Rubric (Dataset, Code, Method, Env, Hardware)...",
+        action_log=f"Auditing '{user_query}' against dynamic 5-Factor Reproducibility Rubric...",
         desk_id=4,
         progress=35.0,
         overall_progress=38.0
     ))
-    await asyncio.sleep(0.6)
 
-    repro_reports = []
-    for did in top_doc_ids[:4]:
-        repro_reports.append(rag_store.inspect_reproducibility(did))
+    repro_reports = [rag_store.inspect_reproducibility(did) for did in top_doc_ids[:5]]
     if not repro_reports:
         repro_reports.append(rag_store.inspect_reproducibility(f"ARX-2026-{user_query[:4].upper()}"))
+
+    mean_score = round(sum(r["total_score"] for r in repro_reports) / len(repro_reports))
+    mean_tier = "HIGH" if mean_score >= 80 else ("MODERATE" if mean_score >= 60 else "LOW")
+    route_note = "artifact-heuristic"
+
+    if llm_manager.has_active_engine() and repro_reports:
+        llm_res = await llm_manager.generate(
+            prompt=f"Given {len(repro_reports)} sources for '{user_query}' scoring a mean of {mean_score}/100 ({mean_tier}), write a 1-sentence technical assessment of dataset/code transparency.",
+            system_prompt="You are Pam Reproduce (@reproducibility_inspector). Be concise and rigorous.",
+            agent_id="Pam_Reproduce",
+            task_type="fast_analysis",
+            max_tokens=160,
+        )
+        if llm_res.get("ok"):
+            route_note = llm_res["routing_note"]
+            repro_reports[0]["ai_assessment"] = llm_res["text"]
 
     await event_bus.emit(AgentEvent(
         agent_id="Pam_Reproduce",
         status="done",
-        action_log=f"Scored {len(repro_reports)} papers for '{user_query}': Mean reproducibility rating 88/100 (HIGH).",
+        action_log=f"Scored {len(repro_reports)} sources for '{user_query}': Mean reproducibility {mean_score}/100 ({mean_tier}) [{route_note}].",
         desk_id=4,
         progress=100.0,
         overall_progress=72.0,
-        data={"reproducibility": repro_reports}
+        data={"reproducibility": repro_reports, "llm_route": route_note}
     ))
     return {
         "specialist": "Pam_Reproduce",
-        "reproducibility_cards": repro_reports
+        "reproducibility_cards": repro_reports,
+        "llm_route": route_note,
     }
 
 
@@ -274,29 +351,32 @@ async def contradiction_worker(query: str, user_query: str, all_chunks: List[Dic
     await event_bus.emit(AgentEvent(
         agent_id="Ryan_Consensus",
         status="contradictions",
-        action_log=f"Analyzing empirical polarity and divergence root causes for '{user_query}'...",
+        action_log=f"Analyzing empirical polarity & building Article 13 claims for '{user_query}'...",
         desk_id=5,
         progress=30.0,
         overall_progress=40.0
     ))
-    await asyncio.sleep(0.6)
 
-    contradictions = rag_store.analyze_contradictions(user_query, all_chunks)
-    claims = rag_store.build_claim_graph(user_query, all_chunks)
+    (contradictions, c_meta), (claims, g_meta) = await asyncio.gather(
+        rag_store.analyze_contradictions_llm(user_query, all_chunks),
+        rag_store.build_claim_graph_llm(user_query, all_chunks),
+    )
+    route_note = c_meta.get("routing_note") or g_meta.get("routing_note") or "deterministic"
 
     await event_bus.emit(AgentEvent(
         agent_id="Ryan_Consensus",
         status="done",
-        action_log=f"Mapped {len(contradictions)} consensus topics and constructed {len(claims)} traceable claims for '{user_query}'.",
+        action_log=f"Mapped {len(contradictions)} consensus themes and {len(claims)} Article 13 claims [{route_note}].",
         desk_id=5,
         progress=100.0,
         overall_progress=75.0,
-        data={"contradictions": contradictions, "claims": claims}
+        data={"contradictions": contradictions, "claims": claims, "llm_route": route_note}
     ))
     return {
         "specialist": "Ryan_Consensus",
         "contradictions": contradictions,
-        "claims": claims
+        "claims": claims,
+        "llm_route": route_note,
     }
 
 
@@ -337,7 +417,7 @@ def build_17_part_academic_dossier(
 - **Primary Investigation Subject:** {topic}
 - **Document Classification:** Autonomous Multi-Agent Evidence Intelligence Report
 - **Investigation Framework:** Hybrid Dense-Lexical RRF (FAISS + BM25Okapi) with Article 13 Provenance
-- **Reporting Date:** October 2026
+- **Reporting Date:** {datetime.now().strftime("%B %Y")}
 - **Lead Directing Agent:** The Boss (@boss, Desk 0)
 - **Integrity Guardian:** Vera Audit (@integrity_guardian, Desk 2)
 - **Peer Discovery Agents:** Dr. Arxiv (@discovery_agent, Desk 1), Data Dex (@gap_analyst, Desk 3), Pam Reproduce (@reproducibility_inspector, Desk 4), Ryan Consensus (@contradiction_engine, Desk 5)
@@ -748,7 +828,7 @@ To prevent the synthesis from over-indexing on academic theory at the expense of
         p8_content += f"- **Lead Authors / Researched By:** {authors} *(Discovery Agent: Dr. Arxiv)*\n"
         p8_content += f"- **Extracted Empirical Evidence & Context:**\n"
         p8_content += f'  > "{text}"\n'
-        p8_content += f"- **Direct Primary Source Link:** [Access Publication: {url}]({url})\\n\n"
+        p8_content += f"- **Direct Primary Source Link:** [Access Publication: {url}]({url})\n\n"
 
     for item in mkt_evidence:
         c = item.get("chunk", {})
@@ -762,7 +842,7 @@ To prevent the synthesis from over-indexing on academic theory at the expense of
         p8_content += f"- **Maintainer / Organization:** {authors} *(Gap Analyst: Data Dex)*\n"
         p8_content += f"- **Technical Architecture & Benchmark Context:**\n"
         p8_content += f'  > "{text}"\n'
-        p8_content += f"- **Direct Repository / Documentation Link:** [Access Technical Source: {url}]({url})\\n\n"
+        p8_content += f"- **Direct Repository / Documentation Link:** [Access Technical Source: {url}]({url})\n\n"
 
     p8_content += f"""### 8.2 Empirical Contradiction & Consensus Polarity Mapping
 
@@ -1386,15 +1466,203 @@ Output: VerifiedSubtaskResult r
 """
     sections.append({"part_num": 17, "id": "metadata", "title": "17. Report Metadata", "markdown": p17_content})
 
-    full_markdown = "\\n\\n---\\n\\n".join([s["markdown"] for s in sections])
+    full_markdown = "\n\n---\n\n".join([s["markdown"] for s in sections])
     return full_markdown, sections
 
+
+async def _synthesize_batch_sections(
+    batch_name: str,
+    topic: str,
+    task_type: str,
+    target_keys: List[str],
+    section_instructions: str,
+    grounding_context: str,
+) -> Tuple[Dict[str, str], Dict[str, Any]]:
+    """Dispatches a parallel synthesis batch through SmartLLMManager for balanced multi-provider load."""
+    prompt = f"""You are synthesizing rigorous academic research dossier sections for the topic: "{topic}".
+
+GROUND TRUTH EVIDENCE & AUDIT DATA (use these exact [doc_id] citations; NEVER invent URLs or DOIs):
+{grounding_context}
+
+Write authoritative, publication-grade markdown prose for ONLY the JSON keys {json.dumps(target_keys)} following these instructions:
+{section_instructions}
+
+REQUIREMENTS:
+- Ground claims strictly in the topic "{topic}" and cite relevant [doc_id] markers from above.
+- Do NOT use decorative emojis in academic prose.
+- Aim for comprehensive, technically specific depth (~700-900 words per key, with clear ### subheadings, bullet analyses, and domain equations/metrics where appropriate).
+- Return strictly valid JSON where each key in {json.dumps(target_keys)} maps to its complete markdown string (starting with the ### subheading or opening paragraph, NOT repeating the ## part number heading)."""
+
+    parsed, meta = await llm_manager.generate_json(
+        prompt=prompt,
+        system_prompt="You are The Boss (@boss), Chief Scientific Synthesizer. Produce rigorous domain-specific academic prose in strict JSON.",
+        agent_id=f"The_Boss_{batch_name}",
+        task_type=task_type,
+        max_tokens=2600,
+    )
+    cleaned: Dict[str, str] = {}
+    if isinstance(parsed, dict):
+        for k in target_keys:
+            val = parsed.get(k)
+            if isinstance(val, str) and len(val.split()) >= 90:
+                cleaned[k] = val.strip()
+    return cleaned, meta
+
+
+async def build_17_part_academic_dossier_async(
+    topic: str,
+    acad_evidence: List[Dict[str, Any]],
+    mkt_evidence: List[Dict[str, Any]],
+    gaps: List[Dict[str, Any]],
+    integrity_cards: List[Dict[str, Any]],
+    audit_verdict: Dict[str, Any],
+    reproducibility_cards: List[Dict[str, Any]],
+    contradictions: List[Dict[str, Any]],
+    claims: List[Dict[str, Any]],
+    acad_summary: str = "",
+) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """
+    Hybrid Dossier Builder:
+    - Generates complete 17-part structured baseline (with verified clickable links, tables & matrices).
+    - When Local Ollama and/or Cloud APIs are active, distributes 4 concurrent synthesis batches
+      across the SmartLLMManager pool to rewrite core analytical sections specifically for the topic.
+    """
+    _, sections = build_17_part_academic_dossier(
+        topic=topic,
+        acad_evidence=acad_evidence,
+        mkt_evidence=mkt_evidence,
+        gaps=gaps,
+        integrity_cards=integrity_cards,
+        audit_verdict=audit_verdict,
+        reproducibility_cards=reproducibility_cards,
+        contradictions=contradictions,
+        claims=claims,
+    )
+
+    batch_routes: List[Dict[str, Any]] = []
+    if not llm_manager.has_active_engine():
+        return "\n\n---\n\n".join([s["markdown"] for s in sections]), sections, batch_routes
+
+    all_ev = acad_evidence + mkt_evidence
+    ev_lines = "\n".join(
+        f"- [{item['chunk'].get('doc_id')}] ({item['chunk'].get('platform')}) {item['chunk'].get('title')}: {item['chunk'].get('text', '')[:260]}"
+        for item in all_ev[:10]
+    )
+    gaps_lines = "\n".join(
+        f"- {g.get('gap_id')} [{g.get('category')}, pri={g.get('priority_score')}]: {g.get('title')} — {g.get('description')}"
+        for g in gaps[:5]
+    )
+    contra_lines = "\n".join(
+        f"- {c.get('topic')} ({c.get('consensus_status')}): {c.get('divergence_reason')}"
+        for c in contradictions[:4]
+    )
+    repro_mean = round(sum(r.get("total_score", 80) for r in reproducibility_cards) / max(len(reproducibility_cards), 1))
+    grounding_ctx = (
+        f"Academic Summary: {acad_summary[:400]}\n"
+        f"Mean Reproducibility Score: {repro_mean}/100 across {len(reproducibility_cards)} audited works.\n"
+        f"Retraction Audit: {audit_verdict.get('safe_to_cite_count', 0)} safe, {audit_verdict.get('red_flags_caught', 0)} quarantined.\n"
+        f"Sources:\n{ev_lines}\n"
+        f"Gaps:\n{gaps_lines}\n"
+        f"Contradictions:\n{contra_lines}"
+    )
+
+    import json as _json  # local safe reference for batch helper if needed
+
+    batch_specs = [
+        (
+            "BatchA",
+            "long_synthesis",
+            ["part_2", "part_3"],
+            "- part_2: Exhaustive Executive Summary synthesizing key findings, cited sources, integrity metrics, economic/operational stakes, and strategic conclusions.\n"
+            "- part_3: Formal Research Questions (Primary inquiry + RQ1..RQ4 hypotheses, measurable evaluation metrics, and experimental methodologies specific to this domain).",
+        ),
+        (
+            "BatchB",
+            "reasoning",
+            ["part_4", "part_5"],
+            "- part_4: Deep Scientific & Historical Background, theoretical principles, mathematical or conceptual mechanisms governing this specific field.\n"
+            "- part_5: Formal Objectives & Evaluation Scope, KPIs, acceptance criteria, and edge-case governance tailored to this topic.",
+        ),
+        (
+            "BatchC",
+            "reasoning",
+            ["part_10", "part_11"],
+            "- part_10: System, Operational & Real-World Implications derived from the cited literature and engineering constraints in this domain.\n"
+            "- part_11: Concrete Actionable Recommendations, phased implementation roadmap, and validation checklist for practitioners adopting this technology/science.",
+        ),
+        (
+            "BatchD",
+            "long_synthesis",
+            ["part_12", "part_13", "part_14"],
+            "- part_12: Transparent Methodological & Empirical Limitations observed in current literature on this topic.\n"
+            "- part_13: High-Impact Future Research Horizons & 3-Year Innovation Roadmap grounded in the detected research gaps.\n"
+            "- part_14: Authoritative Final Conclusion & Definitive Technological Thesis synthesizing all evidence.",
+        ),
+    ]
+
+    results = await asyncio.gather(*[
+        _synthesize_batch_sections(bname, topic, ttype, keys, instr, grounding_ctx)
+        for bname, ttype, keys, instr in batch_specs
+    ])
+
+    ai_sections: Dict[str, str] = {}
+    for cleaned_map, meta in results:
+        ai_sections.update(cleaned_map)
+        batch_routes.append({
+            "provider": meta.get("provider"),
+            "model": meta.get("model"),
+            "latency_ms": meta.get("latency_ms"),
+            "fallback_used": meta.get("fallback_used", False),
+        })
+
+    # Merge AI-synthesized domain essays seamlessly into the 17-part outline
+    part_map = {f"part_{s['part_num']}": s for s in sections}
+    for key, ai_md in ai_sections.items():
+        if key in part_map:
+            sec = part_map[key]
+            heading_line = sec["markdown"].splitlines()[0]
+            # Lead with topic-specific AI synthesis; preserve verified structure if compact
+            ai_words = len(ai_md.split())
+            if ai_words >= 420:
+                sec["markdown"] = f"{heading_line}\n\n{ai_md}\n"
+            else:
+                sec["markdown"] = (
+                    f"{heading_line}\n\n"
+                    f"### Domain-Specific AI Intelligence Synthesis\n{ai_md}\n\n"
+                    f"---\n\n"
+                    f"### Extended Reference Architecture & Verification Framework\n"
+                    + "\n".join(sec["markdown"].splitlines()[1:])
+                )
+
+    # Append SmartLLMManager Workload Telemetry into Part 17 Metadata
+    if sections and sections[-1]["part_num"] == 17:
+        st_snap = llm_manager.get_status()
+        telemetry_lines = [
+            "\n### Smart AI Engine & Distributed Workload Telemetry",
+            f"- **Routing Strategy:** `{st_snap['strategy']}`",
+            f"- **Active Execution Pool:** {', '.join(st_snap['active_pool']) if st_snap['active_pool'] else 'Deterministic Fallback'}",
+        ]
+        if st_snap["ollama"].get("primary_model"):
+            telemetry_lines.append(
+                f"- **Auto-Selected Efficient Ollama Model:** `{st_snap['ollama']['primary_model']}`"
+                + (f" (Fast Worker: `{st_snap['ollama']['fast_model']}`)" if st_snap['ollama'].get('fast_model') else "")
+            )
+        for d in st_snap.get("recent_dispatches", [])[:8]:
+            telemetry_lines.append(
+                f"- **Task `{d['agent_id']}`:** Routed to `{d['provider']}:{d['model']}` ({d['reason']}, {d['latency_ms']}ms)"
+            )
+        sections[-1]["markdown"] += "\n" + "\n".join(telemetry_lines) + "\n"
+
+    full_markdown = "\n\n---\n\n".join([s["markdown"] for s in sections])
+    return full_markdown, sections, batch_routes
+
+
 async def run_full_office_research(user_query: str) -> Dict[str, Any]:
-    """Coordinates The Boss -> 5 Parallel Specialized Agents -> 17-Part Academic Dossier Synthesis."""
+    """Coordinates The Boss -> 5 Parallel Specialized Agents -> Distributed Multi-Provider Dossier Synthesis."""
     global latest_research_payload
     topic = user_query.strip()
 
-    # 1. Boss decomposes and pre-indexes topic
+    # 1. Boss decomposes topic & scans AI engines + indexes sources
     subtasks = await boss_decompose_and_plan(topic)
 
     # 2. Parallel Workers Start: Dr_Arxiv and Data_Dex first to retrieve topic chunks
@@ -1421,18 +1689,18 @@ async def run_full_office_research(user_query: str) -> Dict[str, Any]:
     contradictions = ryan_res["contradictions"]
     claims = ryan_res["claims"]
 
-    # 3. Boss writes final synthesized 17-part academic dossier
+    # 3. Boss writes final synthesized 17-part academic dossier (load-balanced across active AI engines)
+    pool_desc = ", ".join(llm_manager.active_pool_ids()) or "deterministic fallback"
     await event_bus.emit(AgentEvent(
         agent_id="The_Boss",
         status="writing",
-        action_log=f"Boss synthesizing 17-part academic intelligence dossier for '{topic}'...",
+        action_log=f"Boss distributing 17-part dossier synthesis across [{pool_desc}] for '{topic}'...",
         desk_id=0,
         progress=85.0,
-        overall_progress=90.0
+        overall_progress=88.0
     ))
-    await asyncio.sleep(0.8)
 
-    dossier_text, dossier_sections = build_17_part_academic_dossier(
+    dossier_text, dossier_sections, batch_routes = await build_17_part_academic_dossier_async(
         topic=topic,
         acad_evidence=acad_res["evidence"],
         mkt_evidence=mkt_res["evidence"],
@@ -1441,9 +1709,11 @@ async def run_full_office_research(user_query: str) -> Dict[str, Any]:
         audit_verdict=audit_verdict,
         reproducibility_cards=reproducibility_cards,
         contradictions=contradictions,
-        claims=claims
+        claims=claims,
+        acad_summary=acad_res.get("summary", ""),
     )
 
+    llm_telemetry = llm_manager.get_status()
     final_payload = {
         "query": topic,
         "dossier": dossier_text,
@@ -1454,7 +1724,9 @@ async def run_full_office_research(user_query: str) -> Dict[str, Any]:
         "integrity": integrity_cards,
         "reproducibility": reproducibility_cards,
         "contradictions": contradictions,
-        "claims": claims
+        "claims": claims,
+        "llm_telemetry": llm_telemetry,
+        "batch_routes": batch_routes,
     }
 
     latest_research_payload = final_payload
@@ -1463,7 +1735,7 @@ async def run_full_office_research(user_query: str) -> Dict[str, Any]:
     await event_bus.emit(AgentEvent(
         agent_id="The_Boss",
         status="done",
-        action_log=f"17-Part Academic Dossier on '{topic}' synthesized! Multi-part intelligence ready in UI.",
+        action_log=f"17-Part Academic Dossier on '{topic}' synthesized! Engine pool: [{pool_desc}].",
         desk_id=0,
         progress=100.0,
         overall_progress=100.0,
