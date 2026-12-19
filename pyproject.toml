@@ -1,0 +1,81 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "autonomous-research-hive"
+version = "1.2.0"
+description = "Autonomous Multi-Agent Research & Scientific Intelligence Hive with hybrid Ollama auto-discovery and multi-provider load-balanced LLM routing."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "Ashit Upadhyay" },
+]
+keywords = [
+    "multi-agent",
+    "rag",
+    "research-assistant",
+    "ollama",
+    "fastapi",
+    "scientific-discovery",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Web Environment",
+    "Framework :: FastAPI",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.28.0",
+    "pydantic>=2.6.0",
+    "numpy>=1.26.0",
+    "faiss-cpu>=1.8.0",
+    "rank-bm25>=0.2.2",
+    "httpx>=0.27.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+desktop = [
+    "pywebview>=5.0",
+]
+packaging = [
+    "pyinstaller>=6.6.0",
+    "pywebview>=5.0",
+    "build>=1.2.0",
+]
+
+[project.scripts]
+research-hive = "backend.launcher:main"
+
+[project.urls]
+Homepage = "https://github.com/codexboy0417/Autonomous-Research-Agent"
+Repository = "https://github.com/codexboy0417/Autonomous-Research-Agent"
+Issues = "https://github.com/codexboy0417/Autonomous-Research-Agent/issues"
+
+[tool.setuptools]
+include-package-data = true
+packages = ["backend", "backend.frontend"]
+
+[tool.setuptools.package-dir]
+backend = "backend"
+"backend.frontend" = "frontend"
+
+[tool.setuptools.package-data]
+"backend.frontend" = [
+    "*.html",
+    "*.css",
+    "*.js",
+    "assets/*",
+]

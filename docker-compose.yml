@@ -1,0 +1,19 @@
+services:
+  research-hive:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: autonomous-research-hive
+    ports:
+      - "8000:8000"
+    environment:
+      - RESEARCH_HIVE_HOME=/app/data
+      - OLLAMA_HOST=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - research_hive_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  research_hive_data:

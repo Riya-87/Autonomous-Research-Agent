@@ -279,29 +279,73 @@ The platform automatically discovers and orchestrates local and cloud AI inferen
 ## 8. Installation, Setup, and Execution Guide
 
 ### Prerequisites
-- Python 3.10, 3.11, 3.12, 3.13, or 3.14
+- Python 3.10, 3.11, 3.12, 3.13, or 3.14 (or Docker Desktop)
 - Operating System: Windows, Linux, or macOS
-- Modern web browser (Chrome, Edge, Firefox, Safari)
+- Modern web browser (Chrome, Edge, Firefox, Safari) or optional native window (`pywebview`)
 
-### Step 1: Clone the Repository
+### Option A: Installable CLI Package (`pipx` / `pip`)
+Install `research-hive` globally using `pipx` (recommended for isolated CLI installation) or `pip`:
+
+```bash
+# Isolated global CLI installation
+pipx install git+https://github.com/codexboy0417/Autonomous-Research-Agent.git
+
+# Or install into an active Python virtual environment
+pip install ".[desktop]"
+```
+
+Run from any directory:
+```bash
+research-hive                 # Starts server and opens default browser (auto port fallback)
+research-hive --desktop       # Launches inside a native desktop window (requires desktop extra)
+research-hive --no-browser --host 0.0.0.0 --port 8000
+```
+
+Installed and frozen builds automatically store `.env` credentials and `llm_preferences.json` outside read-only package folders:
+- Windows: `%APPDATA%\ResearchHive`
+- macOS: `~/Library/Application Support/ResearchHive`
+- Linux: `~/.local/share/research-hive` (or `$XDG_DATA_HOME/research-hive`)
+- Custom override: set `RESEARCH_HIVE_HOME=/custom/data/path`
+
+### Option B: Standalone Desktop Application (Windows / macOS)
+Pre-built desktop bundles are generated automatically by `.github/workflows/release.yml` on release tags or manual workflow dispatch:
+- Windows: extract `ResearchHive-Windows-x64.zip` and run `ResearchHive.exe`
+- macOS: open `ResearchHive-macOS.dmg` and drag `ResearchHive.app` to Applications
+
+To build a standalone bundle locally:
+```bash
+pip install ".[packaging]"
+python packaging/build_desktop.py --mode onedir --windowed --name ResearchHive
+```
+
+### Option C: Docker and Docker Compose
+Run cleanly inside a container with persistent `/app/data` storage and automatic host Ollama bridging:
+
+```bash
+docker compose up --build
+```
+Then open `http://127.0.0.1:8000`. API keys saved through the UI persist inside the `research_hive_data` volume, and host Ollama is reachable via `OLLAMA_HOST=http://host.docker.internal:11434`.
+
+### Option D: Local Source Development
+
+#### Step 1: Clone the Repository
 ```bash
 git clone https://github.com/codexboy0417/Autonomous-Research-Agent.git
 cd Autonomous-Research-Agent
 ```
 
-### Step 2: Install Python Dependencies
+#### Step 2: Install Python Dependencies
 ```bash
 pip install -r requirements.txt
 ```
 
-### Step 3: Run the Application
-Start the server using the entrypoint script:
+#### Step 3: Run the Development Server
 ```bash
 python run.py
 ```
 *(Or use `npm run dev`, or double-click `start.bat` on Windows)*
 
-### Step 4: Access the Interface
+#### Step 4: Access the Interface
 Open your web browser and navigate to:
 ```
 http://127.0.0.1:8000
@@ -334,13 +378,18 @@ Click **`AI: Setup API / Ollama`** in the top-right titlebar at any time to revi
 ```
 Autonomous-Research-Agent/
 |-- .github/
-|   |-- workflows/ci.yml       # Automated GitHub Actions validation pipeline
+|   |-- workflows/
+|   |   |-- ci.yml             # Automated GitHub Actions validation pipeline
+|   |   `-- release.yml        # Cross-platform wheel, Windows zip & macOS DMG release pipeline
 |   |-- PULL_REQUEST_TEMPLATE.md
 |   `-- ISSUE_TEMPLATE/
 |-- backend/
+|   |-- __init__.py            # Package marker and canonical version metadata
 |   |-- agents.py              # The Boss, 5 specialized workers & distributed 17-part synthesis
 |   |-- decorators.py          # Python decorator definitions (@boss, @discovery_agent, event_bus)
+|   |-- launcher.py            # CLI entrypoint (`research-hive`), port fallback & desktop mode
 |   |-- llm_manager.py         # Ollama auto-discovery, multi-API auth & Smart Load Balancer
+|   |-- paths.py               # Install/bundle-safe OS data dir, .env & asset path resolution
 |   |-- rag_engine.py          # Multi-platform ingestion, FAISS, BM25, RRF, Retraction & Gap engines
 |   `-- server.py              # FastAPI server, REST routes, startup discovery & SSE stream
 |-- frontend/
@@ -350,10 +399,17 @@ Autonomous-Research-Agent/
 |   |-- office-canvas.js       # HTML5 canvas 2D office floor manager
 |   |-- sprite-engine.js       # Sprite pathfinding, animations, and desk coordinates
 |   `-- assets/                # Tileset textures, floor maps, and icon fonts
+|-- packaging/
+|   |-- build_desktop.py       # Cross-platform PyInstaller bundle builder
+|   `-- desktop_entry.py       # Frozen application launcher script
 |-- tests/                     # Cross-platform unittest suite executed in CI
+|-- Dockerfile                 # Containerized production build with /app/data volume
+|-- docker-compose.yml         # Compose stack bridging host Ollama & persistent volume
+|-- .dockerignore              # Container build context exclusions
+|-- pyproject.toml             # PEP 621 package configuration & `research-hive` script
 |-- package.json               # npm run dev / start scripts
 |-- requirements.txt           # Python dependency definitions
-|-- run.py                     # Root execution script (starts server and opens browser)
+|-- run.py                     # Root development execution script
 |-- start.bat                  # One-click Windows execution batch script
 `-- README.md                  # Comprehensive architectural and technical documentation
 ```

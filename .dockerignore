@@ -1,0 +1,15 @@
+.git/
+.github/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.log
+.env
+.env.*
+data/
+build/
+dist/
+*.egg-info/
+COMPLETE_PROJECT_DETAILS_FOR_PPT.txt

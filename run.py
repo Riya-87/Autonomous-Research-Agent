@@ -1,41 +1,21 @@
 """
 Munder Difflin Research Hive — Launch Script
-Runs FastAPI server on http://127.0.0.1:8000 and serves the interactive visual office.
+Runs FastAPI server and serves the interactive visual office.
 """
-import sys
 import os
-import webbrowser
+import sys
 
-# Ensure utf-8 encoding on Windows console
-if sys.stdout.encoding != 'utf-8':
-    try:
-        sys.stdout.reconfigure(encoding='utf-8')
-    except Exception:
-        pass
+# Ensure repo root is importable when invoked as `python run.py`
+ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
 
-# Add backend directory to module search path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "backend"))
+from backend.launcher import main  # noqa: E402
+from backend.paths import is_frozen  # noqa: E402
+
 
 if __name__ == "__main__":
-    import uvicorn
-    print("\n" + "=" * 65)
-    print("[MUNDER DIFFLIN] AUTONOMOUS RAG RESEARCH FLOOR")
-    print("=" * 65)
-    print("  * Boss & Employee Decorator Engine: ACTIVE")
-    print("  * Vector RAG & FAISS Semantic Index: READY")
-    print("  * SSE Real-time Office Event Bus: LISTENING")
-    print("\n-> Launching UI at: http://127.0.0.1:8000")
-    print("=" * 65 + "\n")
-
-    # Launch browser after a brief delay so server has bound to port 8000
-    import threading
-    import time
-    def _open_browser():
-        time.sleep(1.5)
-        try:
-            webbrowser.open("http://127.0.0.1:8000")
-        except Exception:
-            pass
-    threading.Thread(target=_open_browser, daemon=True).start()
-
-    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=True)
+    cli_args = list(sys.argv[1:])
+    if not is_frozen() and "--reload" not in cli_args and "--desktop" not in cli_args:
+        cli_args = ["--reload", *cli_args]
+    raise SystemExit(main(cli_args))

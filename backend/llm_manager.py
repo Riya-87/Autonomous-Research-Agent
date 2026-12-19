@@ -33,10 +33,25 @@ try:
 except ImportError:
     dotenv_values = None
 
+try:
+    from backend.paths import get_bundle_root, get_env_file, get_prefs_file
+except ImportError:
+    from paths import get_bundle_root, get_env_file, get_prefs_file
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-ENV_FILE = BASE_DIR / ".env"
-PREFS_FILE = BASE_DIR / "data" / "llm_preferences.json"
+
+BASE_DIR = get_bundle_root()
+_DEFAULT_ENV_FILE = get_env_file()
+_DEFAULT_PREFS_FILE = get_prefs_file()
+ENV_FILE = _DEFAULT_ENV_FILE
+PREFS_FILE = _DEFAULT_PREFS_FILE
+
+
+def _resolve_env_file() -> Path:
+    return ENV_FILE if ENV_FILE != _DEFAULT_ENV_FILE else get_env_file()
+
+
+def _resolve_prefs_file() -> Path:
+    return PREFS_FILE if PREFS_FILE != _DEFAULT_PREFS_FILE else get_prefs_file()
 
 EMBEDDING_HINTS = (
     "embed", "nomic", "bge", "mxbai", "minilm", "snowflake-arctic", "e5-", "gte-"
@@ -103,13 +118,14 @@ def mask_api_key(key: str) -> str:
 
 def _read_env_dict() -> Dict[str, str]:
     """Reads key/value pairs from project .env without polluting logs."""
-    if not ENV_FILE.exists():
+    env_file = _resolve_env_file()
+    if not env_file.exists():
         return {}
     if dotenv_values is not None:
-        raw = dotenv_values(str(ENV_FILE))
+        raw = dotenv_values(str(env_file))
         return {str(k): str(v) for k, v in raw.items() if v is not None}
     parsed: Dict[str, str] = {}
-    for line in ENV_FILE.read_text(encoding="utf-8", errors="ignore").splitlines():
+    for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -120,9 +136,10 @@ def _read_env_dict() -> Dict[str, str]:
 
 def _upsert_env_var(var_name: str, value: str) -> None:
     """Safely updates or inserts a variable inside project .env."""
+    env_file = _resolve_env_file()
     lines: List[str] = []
-    if ENV_FILE.exists():
-        lines = ENV_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
+    if env_file.exists():
+        lines = env_file.read_text(encoding="utf-8", errors="ignore").splitlines()
     clean_val = value.strip().replace("\n", "").replace("\r", "")
     new_line = f"{var_name}={clean_val}"
     replaced = False
@@ -138,16 +155,18 @@ def _upsert_env_var(var_name: str, value: str) -> None:
         updated_lines.append(line)
     if not replaced:
         updated_lines.append(new_line)
-    ENV_FILE.write_text("\n".join(updated_lines).rstrip() + "\n", encoding="utf-8")
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text("\n".join(updated_lines).rstrip() + "\n", encoding="utf-8")
     os.environ[var_name] = clean_val
 
 
 def _remove_env_var(var_name: str) -> None:
     """Removes a variable from project .env and os.environ."""
     os.environ.pop(var_name, None)
-    if not ENV_FILE.exists():
+    env_file = _resolve_env_file()
+    if not env_file.exists():
         return
-    lines = ENV_FILE.read_text(encoding="utf-8", errors="ignore").splitlines()
+    lines = env_file.read_text(encoding="utf-8", errors="ignore").splitlines()
     kept = []
     for line in lines:
         stripped = line.strip()
@@ -156,7 +175,8 @@ def _remove_env_var(var_name: str) -> None:
             if k == var_name:
                 continue
         kept.append(line)
-    ENV_FILE.write_text(("\n".join(kept).rstrip() + "\n") if kept else "", encoding="utf-8")
+    env_file.parent.mkdir(parents=True, exist_ok=True)
+    env_file.write_text(("\n".join(kept).rstrip() + "\n") if kept else "", encoding="utf-8")
 
 
 async def _http_request(
@@ -382,10 +402,11 @@ class SmartLLMManager:
         )
 
     def _load_preferences(self):
-        if not PREFS_FILE.exists():
+        prefs_file = _resolve_prefs_file()
+        if not prefs_file.exists():
             return
         try:
-            data = json.loads(PREFS_FILE.read_text(encoding="utf-8"))
+            data = json.loads(prefs_file.read_text(encoding="utf-8"))
             if data.get("strategy") in ("balanced", "local_first", "cloud_first"):
                 self.strategy = data["strategy"]
             if "ollama_enabled" in data:
@@ -406,7 +427,8 @@ class SmartLLMManager:
 
     def _save_preferences(self):
         try:
-            PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+            prefs_file = _resolve_prefs_file()
+            prefs_file.parent.mkdir(parents=True, exist_ok=True)
             payload = {
                 "strategy": self.strategy,
                 "ollama_enabled": self.ollama_enabled,
@@ -421,7 +443,7 @@ class SmartLLMManager:
                     if pid != "ollama"
                 },
             }
-            PREFS_FILE.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+            prefs_file.write_text(json.dumps(payload, indent=2), encoding="utf-8")
         except Exception:
             pass
 

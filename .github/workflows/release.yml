@@ -1,0 +1,119 @@
+name: Release Installers & Python Package
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-python-package:
+    name: Build Wheel & Source Distribution
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies and build tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install build twine
+
+      - name: Run automated unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build sdist and wheel
+        run: |
+          python -m build
+          twine check dist/*
+
+      - name: Upload Python package artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/*
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact_name: ResearchHive-Windows
+          - os: macos-latest
+            artifact_name: ResearchHive-macOS
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install app and desktop packaging dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ".[packaging]"
+
+      - name: Verify unit tests before bundling
+        run: python -m unittest discover -s tests -v
+
+      - name: Build Windows Desktop Bundle
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python packaging/build_desktop.py --mode onedir --windowed --name ResearchHive
+          Compress-Archive -Path "dist/ResearchHive/*" -DestinationPath "dist/ResearchHive-Windows-x64.zip" -Force
+
+      - name: Build macOS Desktop App & DMG
+        if: runner.os == 'macOS'
+        run: |
+          python packaging/build_desktop.py --mode onedir --windowed --name ResearchHive
+          hdiutil create -volname "ResearchHive" -srcfolder "dist/ResearchHive.app" -ov -format UDZO "dist/ResearchHive-macOS.dmg"
+
+      - name: Upload Windows installer archive
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/ResearchHive-Windows-x64.zip
+
+      - name: Upload macOS DMG installer
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist/ResearchHive-macOS.dmg
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-python-package, build-desktop]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-assets/**/*

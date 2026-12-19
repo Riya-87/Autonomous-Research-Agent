@@ -13,15 +13,19 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 try:
+    from backend import __version__ as APP_VERSION
     from backend.decorators import event_bus, registry
     from backend.rag_engine import rag_store
     from backend.agents import run_full_office_research
     from backend.llm_manager import llm_manager
+    from backend.paths import get_frontend_dir
 except ImportError:
+    APP_VERSION = "1.2.0"
     from decorators import event_bus, registry
     from rag_engine import rag_store
     from agents import run_full_office_research
     from llm_manager import llm_manager
+    from paths import get_frontend_dir
 
 
 @asynccontextmanager
@@ -34,7 +38,7 @@ async def lifespan(app_instance: FastAPI):
     yield
 
 
-app = FastAPI(title="Munder Difflin Research Hive", version="1.1.0", lifespan=lifespan)
+app = FastAPI(title="Munder Difflin Research Hive", version=APP_VERSION, lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -44,7 +48,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-FRONTEND_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "frontend"))
+FRONTEND_DIR = str(get_frontend_dir())
 
 class ResearchRequest(BaseModel):
     query: str
@@ -254,4 +258,4 @@ if os.path.exists(FRONTEND_DIR):
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("server:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run(app, host="127.0.0.1", port=8000)
