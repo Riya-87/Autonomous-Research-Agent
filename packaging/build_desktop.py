@@ -1,7 +1,7 @@
 """Cross-platform PyInstaller build driver for Autonomous Research Hive."""
 import argparse
+import importlib.util
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -11,8 +11,8 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 
 def build(mode: str = "onedir", windowed: bool = False, name: str = "ResearchHive") -> Path:
     """Invoke PyInstaller with bundle data, hidden imports, and platform options."""
-    if shutil.which("pyinstaller") is None and sys.executable is None:
-        raise RuntimeError("PyInstaller executable not found.")
+    if importlib.util.find_spec("PyInstaller") is None:
+        raise RuntimeError("PyInstaller is not installed. Run: pip install '.[packaging]'")
 
     entry = ROOT_DIR / "packaging" / "desktop_entry.py"
     frontend_dir = ROOT_DIR / "frontend"
@@ -62,6 +62,8 @@ def build(mode: str = "onedir", windowed: bool = False, name: str = "ResearchHiv
         cmd.append("--windowed")
         if sys.platform == "darwin":
             cmd.extend(["--osx-bundle-identifier", "io.github.codexboy0417.researchhive"])
+
+    cmd.append(str(entry))
 
     print("Running PyInstaller:", " ".join(cmd))
     subprocess.run(cmd, cwd=str(ROOT_DIR), check=True)

@@ -111,6 +111,26 @@ class TestPackagingPaths(unittest.TestCase):
         self.assertTrue(os.path.isdir(server.FRONTEND_DIR))
         self.assertTrue(os.path.isfile(os.path.join(server.FRONTEND_DIR, "index.html")))
 
+    def test_build_desktop_includes_scriptname_and_frontend_data(self):
+        import importlib.util
+
+        script_path = Path(__file__).resolve().parent.parent / "packaging" / "build_desktop.py"
+        spec = importlib.util.spec_from_file_location("rh_build_desktop", script_path)
+        build_desktop = importlib.util.module_from_spec(spec)
+        assert spec.loader is not None
+        spec.loader.exec_module(build_desktop)
+
+        with mock.patch("importlib.util.find_spec", return_value=object()), mock.patch.object(
+            build_desktop.subprocess, "run"
+        ) as mock_run:
+            build_desktop.build(mode="onedir", windowed=True, name="ResearchHive")
+
+        mock_run.assert_called_once()
+        cmd = mock_run.call_args[0][0]
+        self.assertTrue(cmd[-1].endswith(os.path.join("packaging", "desktop_entry.py")))
+        self.assertIn("--windowed", cmd)
+        self.assertTrue(any(arg.endswith(f"{os.pathsep}frontend") for arg in cmd))
+
 
 if __name__ == "__main__":
     unittest.main()

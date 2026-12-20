@@ -78,7 +78,7 @@ jobs:
         shell: pwsh
         run: |
           python packaging/build_desktop.py --mode onedir --windowed --name ResearchHive
-          Compress-Archive -Path "dist/ResearchHive/*" -DestinationPath "dist/ResearchHive-Windows-x64.zip" -Force
+          Compress-Archive -Path "dist/ResearchHive" -DestinationPath "dist/ResearchHive-Windows-x64.zip" -Force
 
       - name: Build macOS Desktop App & DMG
         if: runner.os == 'macOS'
