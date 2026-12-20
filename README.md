@@ -8,6 +8,7 @@ An autonomous, multi-agent research intelligence platform designed to replace un
 
 1. Executive Overview and Problem Statement
 2. System Architecture and the 6-Agent Collaborative Hive
+   - End-to-End Request Lifecycle (How It Works)
 3. Multi-Platform Knowledge Ingestion Pipeline
 4. Algorithmic Formulations and Retrieval Methodology
    - Dual-Channel Dense and Lexical Retrieval
@@ -21,6 +22,7 @@ An autonomous, multi-agent research intelligence platform designed to replace un
 6. Visual 2D Office Floor and Interactive Interface
 7. Hybrid AI Engine and Smart Load-Balanced Manager (`llm_manager.py`)
 8. Installation, Setup, and Execution Guide
+   - How Installable Startup and Storage Resolution Work
 9. API Endpoints and Real-Time Event Protocols
 10. Repository Directory Structure
 11. Hardware Sizing and Total Cost of Ownership (TCO) Analysis
@@ -102,6 +104,13 @@ The architecture is implemented as an asynchronous event-driven hive orchestrate
 | **Data Dex** | `@gap_analyst` | Desk 3 | Market & Tech Manual Gap Radar | Open-source GitHub production codebases, architecture specifications, and official SDK manuals. |
 | **Pam Reproduce** | `@reproducibility_inspector` | Desk 4 | Reproducibility Scoring | 5-factor objective rubric evaluation scoring dataset, code, method, environment, and compute transparency. |
 | **Ryan Consensus** | `@contradiction_engine` | Desk 5 | Contradiction & Claim Matrix | Detection of empirical polarity, divergence root causes, and Article 13 citation binding. |
+
+### End-to-End Request Lifecycle (How It Works)
+
+1. **Background Dispatch + Real-Time SSE Streaming:** Submitting a query hits `POST /api/research` (`trigger_research`), which starts `run_full_office_research` as a FastAPI background task. Simultaneously, `GET /api/office/events` (`stream_office_events`) streams live `AgentEvent` updates over Server-Sent Events (SSE) to drive the 2D retro office floor canvas and terminal PTY log without blocking the UI.
+2. **Task Decomposition & Dual-Channel Hybrid Retrieval:** `boss_decompose_and_plan` assigns specialized queries across the desk agents. `academic_discovery_worker` (`Dr_Arxiv`) and `market_gap_worker` (`Data_Dex`) execute concurrently via `asyncio.gather` and retrieve evidence through `HybridRAGCollection.hybrid_retrieve`, combining FAISS dense vectors (`IndexFlatIP`) and `BM25Okapi` lexical scoring with Reciprocal Rank Fusion (RRF).
+3. **Parallel Integrity, Reproducibility & Contradiction Auditing:** Using the retrieved citations and document IDs, `integrity_guardian_worker` (`Vera_Audit`), `reproducibility_worker` (`Pam_Reproduce`), and `contradiction_worker` (`Ryan_Consensus`) run concurrently to screen retractions, compute rubric scores, and construct the claim-to-evidence and divergence matrices.
+4. **Load-Balanced 17-Part Synthesis with Deterministic Fallback:** `build_17_part_academic_dossier_async` first guarantees the complete 17-part baseline structure (verified links, provenance hashes, tables, and audit cards). Whenever local Ollama or cloud API engines are active (`llm_manager.has_active_engine()`), four concurrent synthesis batches (`BatchA` through `BatchD`) are load-balanced across `SmartLLMManager` (factoring strategy, task type, active `in_flight` load, fairness share, and EWMA latency with automatic cooldown failover).
 
 ---
 
@@ -351,6 +360,12 @@ Open your web browser and navigate to:
 http://127.0.0.1:8000
 ```
 Click **`AI: Setup API / Ollama`** in the top-right titlebar at any time to review auto-discovered Ollama models or add Google Gemini / Groq / OpenAI / OpenRouter keys.
+
+### How Installable Startup and Storage Resolution Work
+
+1. **Read-Only Asset Lookup (`backend/paths.py`):** `get_frontend_dir()` resolves static UI files across PyInstaller bundles (`sys._MEIPASS/frontend`), PEP 621 wheels (`backend/frontend` mapped in `pyproject.toml`), and local git checkouts (`../frontend`).
+2. **Writable User Configuration Isolation:** `get_env_file()` and `get_prefs_file()` never write secrets or JSON preferences into read-only `site-packages` or frozen bundles. Precedence follows: (1) `RESEARCH_HIVE_HOME` override (Docker `/app/data`), (2) local git checkout root when running unfrozen in dev mode, or (3) OS user-data directories (`%APPDATA%\ResearchHive`, `~/Library/Application Support/ResearchHive`, `~/.local/share/research-hive`).
+3. **Unified Startup & Port Safety (`backend/launcher.py`):** `research-hive`, `python run.py`, and `packaging/desktop_entry.py` share `launcher.main()`, which guards detached stdio in `--windowed` builds, selects an available TCP port via `find_free_port()`, waits until the server socket accepts connections, and opens either the default browser or a native `pywebview` window (`--desktop`).
 
 ---
 
