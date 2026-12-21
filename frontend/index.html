@@ -291,6 +291,20 @@
     </div>
   </div>
 
+  <!-- Query Sentiment & Topic Confirmation Modal (Pauses before searching on conversational/emotional prompts) -->
+  <div class="llm-modal-backdrop hidden" id="sentiment-modal" onclick="if(event.target===this && window.cancelSentimentConfirmation)window.cancelSentimentConfirmation();">
+    <div class="llm-modal-window sentiment-modal-window" role="dialog" aria-modal="true" aria-labelledby="sentiment-modal-title">
+      <header class="llm-modal-header">
+        <div class="llm-modal-title-wrap">
+          <span class="llm-modal-badge">SENTIMENT &amp; INTENT CHECK</span>
+          <h2 id="sentiment-modal-title">Confirm Clarified Feelings &amp; Search Subject</h2>
+        </div>
+        <button class="win-btn llm-close-btn" onclick="if(window.cancelSentimentConfirmation)window.cancelSentimentConfirmation();" title="Cancel">✕</button>
+      </header>
+      <div class="llm-modal-body" id="sentiment-modal-body"></div>
+    </div>
+  </div>
+
   <!-- Authentic scripts: avatar generator loaded first -->
   <script src="/static/assets/avatar-generator.js?v=3.0"></script>
   <script src="/static/office-canvas.js?v=3.0"></script>

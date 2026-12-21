@@ -295,18 +295,61 @@ function initQueue() {
   });
 }
 
+let pendingSentimentAnalysis = null;
+let currentSentimentAnalysis = null;
+
 async function dispatchResearch(query) {
   appendTerminalLog(`> [USER DIRECTIVE] ${query}`);
-  appendTerminalLog(`[HIVE] Directive sent to Michael (@boss). Deconstructing tasks across 5 specialized employee desks...`);
+  appendTerminalLog(`[HIVE] Analyzing query sentiment, emotional framing, and core subject before dispatching workers...`);
+  updateMasterProgress(4, 'Analyzing Query Sentiment & Intent...');
+
+  try {
+    const analyzeRes = await fetch('/api/research/analyze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query })
+    });
+    const sa = await analyzeRes.json();
+
+    if (sa && !sa.error && (sa.needs_confirmation || !sa.has_valid_subject)) {
+      appendTerminalLog(
+        `[SENTIMENT PAUSE] Feeling: ${sa.sentiment_label} (${sa.polarity}) | ` +
+        `Clean Topic: ${sa.clean_topic ? `"${sa.clean_topic}"` : '[No concrete subject detected]'} — awaiting confirmation.`
+      );
+      updateMasterProgress(0, 'Paused • Confirm Clarified Feeling & Topic');
+      openSentimentModal(sa);
+      return;
+    }
+
+    const cleanTopic = (sa && sa.clean_topic) ? sa.clean_topic : query;
+    await startConfirmedResearch(cleanTopic, sa && !sa.error ? sa : null);
+  } catch (err) {
+    appendTerminalLog(`[WARN] Pre-flight sentiment check unavailable (${err.message}); falling back to direct dispatch.`);
+    await startConfirmedResearch(query, null);
+  }
+}
+
+async function startConfirmedResearch(cleanTopic, sentimentAnalysis) {
+  const effectiveTopic = (cleanTopic || '').trim();
+  if (!effectiveTopic) return;
+
+  currentSentimentAnalysis = sentimentAnalysis;
+  if (sentimentAnalysis) {
+    appendTerminalLog(
+      `[SENTIMENT CONFIRMED] Raw: "${sentimentAnalysis.raw_query}" | ` +
+      `Sentiment: ${sentimentAnalysis.sentiment_label} -> Searching strictly for: "${effectiveTopic}"`
+    );
+  }
+  appendTerminalLog(`[HIVE] Directive dispatched to Michael (@boss) for clean topic '${effectiveTopic}'. Deconstructing across 5 employee desks...`);
 
   // Reset progress bars
-  updateMasterProgress(5, 'Task Deconstructing in CEO Cabin...');
+  updateMasterProgress(5, `Task Deconstructing in CEO Cabin (${effectiveTopic})...`);
   ['The_Boss', 'Dr_Arxiv', 'Vera_Audit', 'Data_Dex', 'Pam_Reproduce', 'Ryan_Consensus'].forEach(id => {
     updateAgentProgress(id, 0);
   });
 
   if (officeCanvas) {
-    officeCanvas.startResearchMission(query);
+    officeCanvas.startResearchMission(effectiveTopic);
   }
 
   updateBadge('The_Boss', 'thinking');
@@ -320,9 +363,23 @@ async function dispatchResearch(query) {
     const res = await fetch('/api/research', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ query })
+      body: JSON.stringify({
+        query: sentimentAnalysis ? sentimentAnalysis.raw_query : effectiveTopic,
+        clean_topic: effectiveTopic,
+        sentiment_analysis: sentimentAnalysis,
+        confirmed: true
+      })
     });
-    await res.json();
+    const payload = await res.json();
+    if (payload.status === 'needs_confirmation' && payload.sentiment_analysis) {
+      openSentimentModal(payload.sentiment_analysis);
+      return;
+    }
+    if (payload.status === 'needs_clarification') {
+      appendTerminalLog(`[SENTIMENT] ${payload.error || 'Please specify a concrete topic.'}`);
+      updateMasterProgress(0, 'Awaiting Concrete Topic');
+      return;
+    }
 
     // Safety fallback: fetch /api/research/latest if UI didn't render within 7s
     setTimeout(async () => {
@@ -675,6 +732,8 @@ function renderDossier(payload) {
 function renderResearchIntelligence(payload) {
   if (!payload) return;
 
+  currentSentimentAnalysis = payload.sentiment_analysis || currentSentimentAnalysis || null;
+
   // Store 17 parts
   currentDossierSections = payload.dossier_sections || [];
   currentPartIndex = 0;
@@ -743,6 +802,7 @@ function renderDossierView() {
 
   const totalParts = currentDossierSections.length;
   const currSection = currentDossierSections[currentPartIndex] || currentDossierSections[0];
+  const sentimentBannerHtml = (currentPartIndex === 0 || isContinuousDossier) ? buildSentimentBannerHtml(currentSentimentAnalysis) : '';
 
   let html = `
     <div class="multipart-dossier-container">
@@ -799,7 +859,7 @@ function renderDossierView() {
 
   if (isContinuousDossier) {
     // Continuous Full Report Mode
-    html += `<div class="dossier-paper-sheet continuous">`;
+    html += `<div class="dossier-paper-sheet continuous">${sentimentBannerHtml}`;
     currentDossierSections.forEach((sec, idx) => {
       html += `
         <section class="dossier-section-block" id="section-part-${idx}">
@@ -816,6 +876,7 @@ function renderDossierView() {
     // Step-by-Step Part Reader Mode
     html += `
       <div class="dossier-paper-sheet single-part">
+        ${sentimentBannerHtml}
         <div class="dossier-section-tag">PART ${currSection.part_num} OF ${totalParts}</div>
         <div class="dossier-rendered-content">
           ${parseAcademicMarkdown(currSection.markdown)}
@@ -1502,3 +1563,150 @@ window.toggleCloudProvider = toggleCloudProvider;
 window.changeCloudModel = changeCloudModel;
 window.removeCloudProvider = removeCloudProvider;
 window.setRoutingStrategy = setRoutingStrategy;
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Query Sentiment Clarification & Confirmation Controller
+// ─────────────────────────────────────────────────────────────────────────────
+
+function _safePolarityClass(polarity) {
+  const allowed = ['neutral', 'positive', 'negative', 'mixed'];
+  return allowed.includes(polarity) ? polarity : 'neutral';
+}
+
+function buildSentimentBannerHtml(sa) {
+  if (!sa) return '';
+  const shouldShow =
+    sa.needs_confirmation ||
+    (sa.raw_query && sa.clean_topic && sa.raw_query.toLowerCase() !== sa.clean_topic.toLowerCase()) ||
+    (sa.primary_emotion && sa.primary_emotion !== 'analytical');
+  if (!shouldShow) return '';
+
+  const polClass = _safePolarityClass(sa.polarity);
+  const cues = (sa.cues || [])
+    .map(c => `<span class="sentiment-cue-chip">${escapeHtml(c)}</span>`)
+    .join('');
+
+  return `
+    <div class="sentiment-summary-banner">
+      <div class="sentiment-banner-head">
+        <span class="sentiment-pill ${polClass}">${escapeHtml(sa.sentiment_label || 'Exploratory')} (${escapeHtml(sa.polarity || 'neutral')})</span>
+        <strong>Original:</strong> <span>"${escapeHtml(sa.raw_query || '')}"</span>
+        <strong>➔ Core Topic Searched:</strong> <code>${escapeHtml(sa.clean_topic || '')}</code>
+      </div>
+      <div><strong>Clarified Feelings &amp; Intent:</strong> ${escapeHtml(sa.clarified_feeling || '')}</div>
+      ${sa.research_lens ? `<div style="margin-top:4px;"><strong>Research Lens:</strong> ${escapeHtml(sa.research_lens)}</div>` : ''}
+      ${cues ? `<div class="sentiment-cue-row">${cues}</div>` : ''}
+    </div>
+  `;
+}
+
+function openSentimentModal(sa) {
+  pendingSentimentAnalysis = sa;
+  const modal = document.getElementById('sentiment-modal');
+  const body = document.getElementById('sentiment-modal-body');
+  if (!modal || !body) {
+    if (sa && sa.clean_topic) {
+      startConfirmedResearch(sa.clean_topic, sa);
+    }
+    return;
+  }
+
+  const polClass = _safePolarityClass(sa.polarity);
+  const cuesHtml = (sa.cues && sa.cues.length > 0)
+    ? sa.cues.map(c => `<span class="sentiment-cue-chip">${escapeHtml(c)}</span>`).join('')
+    : '<span class="sentiment-cue-chip">direct phrasing</span>';
+  const strippedList = (sa.removed_phrases && sa.removed_phrases.length > 0)
+    ? `Filtered filler/sentiment phrases: <strong>${sa.removed_phrases.map(p => `"${escapeHtml(p)}"`).join(', ')}</strong>`
+    : 'Emotional tone detected inside phrasing.';
+
+  body.innerHTML = `
+    <div class="llm-section-card">
+      <div class="sentiment-banner-head">
+        <span class="sentiment-pill ${polClass}">${escapeHtml(sa.sentiment_label || 'Exploratory')} • ${escapeHtml(sa.polarity || 'neutral')}</span>
+        <span class="llm-feedback">Confidence: ${Math.round((sa.confidence || 0.85) * 100)}%</span>
+      </div>
+      <div style="margin-bottom:8px;">
+        <strong>Your Prompt:</strong> "${escapeHtml(sa.raw_query || '')}"
+      </div>
+      <div style="margin-bottom:8px;">
+        <strong>Clarified Feeling &amp; Intent:</strong> ${escapeHtml(sa.clarified_feeling || '')}
+      </div>
+      <div style="font-size:11px; color: var(--cth-ink-700); margin-bottom:6px;">
+        ${strippedList}
+      </div>
+      <div class="sentiment-cue-row">${cuesHtml}</div>
+    </div>
+
+    <div class="llm-section-card">
+      <label for="sentiment-clean-topic-input" style="font-weight:700; display:block;">
+        Clean Subject to Search &amp; Output (without filler/sentiment words):
+      </label>
+      <input
+        type="text"
+        id="sentiment-clean-topic-input"
+        class="llm-input sentiment-topic-input"
+        value="${escapeHtml(sa.clean_topic || '')}"
+        placeholder="e.g. Machine Learning"
+      />
+      <div style="font-size:11px; color: var(--cth-ink-700); margin-top:6px;">
+        <strong>Applied Focus:</strong> ${escapeHtml(sa.research_lens || '')}
+      </div>
+      <div id="sentiment-confirm-feedback" class="llm-feedback" style="margin-top:6px;"></div>
+    </div>
+
+    <div class="sentiment-modal-actions">
+      <button type="button" class="llm-btn" onclick="cancelSentimentConfirmation()">Cancel / Rephrase</button>
+      <button type="button" class="llm-btn primary" onclick="confirmSentimentAndSearch()">Confirm &amp; Start Research ➔</button>
+    </div>
+  `;
+
+  modal.classList.remove('hidden');
+  const topicInput = document.getElementById('sentiment-clean-topic-input');
+  if (topicInput) {
+    topicInput.focus();
+    topicInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        confirmSentimentAndSearch();
+      }
+    });
+  }
+}
+
+async function confirmSentimentAndSearch() {
+  const modal = document.getElementById('sentiment-modal');
+  const inputEl = document.getElementById('sentiment-clean-topic-input');
+  const fbEl = document.getElementById('sentiment-confirm-feedback');
+  const chosenTopic = inputEl ? inputEl.value.trim() : '';
+
+  if (!chosenTopic) {
+    if (fbEl) {
+      fbEl.className = 'llm-feedback err';
+      fbEl.textContent = 'Please enter a concrete research topic (not empty or filler-only).';
+    }
+    return;
+  }
+
+  const sa = pendingSentimentAnalysis ? { ...pendingSentimentAnalysis, clean_topic: chosenTopic, has_valid_subject: true } : null;
+  pendingSentimentAnalysis = null;
+  if (modal) modal.classList.add('hidden');
+  await startConfirmedResearch(chosenTopic, sa);
+}
+
+function cancelSentimentConfirmation() {
+  const modal = document.getElementById('sentiment-modal');
+  if (modal) modal.classList.add('hidden');
+  const raw = pendingSentimentAnalysis ? pendingSentimentAnalysis.raw_query : '';
+  pendingSentimentAnalysis = null;
+  const qInput = document.getElementById('queue-input');
+  if (qInput && raw) {
+    qInput.value = raw;
+    qInput.focus();
+  }
+  appendTerminalLog('[SENTIMENT] Paused research cancelled — edit your prompt in QUEUE.');
+  updateMasterProgress(0, 'System Idle • Edit or Re-submit Query');
+}
+
+window.openSentimentModal = openSentimentModal;
+window.confirmSentimentAndSearch = confirmSentimentAndSearch;
+window.cancelSentimentConfirmation = cancelSentimentConfirmation;

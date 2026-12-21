@@ -406,7 +406,10 @@ class ResearchIntelligenceStore:
             "with", "from", "into", "under", "over", "using", "based", "scalable",
             "autonomous", "empirical", "investigation", "analysis", "evaluation",
             "comprehensive", "advanced", "benchmarking", "study", "the", "and", "for",
-            "between", "through", "across", "about", "towards", "toward", "via"
+            "between", "through", "across", "about", "towards", "toward", "via",
+            "something", "anything", "everything", "nothing", "tell", "explain",
+            "feeling", "feelings", "feel", "want", "wanted", "know", "confused",
+            "frustrated", "worried", "excited", "please", "really", "actually",
         }
         raw_words = [w for w in re.findall(r'[a-zA-Z0-9]+', (search_override or clean_topic)) if len(w) > 2]
         keywords = [w for w in raw_words if w.lower() not in stopwords]

@@ -19,6 +19,7 @@ try:
     )
     from backend.rag_engine import rag_store
     from backend.llm_manager import llm_manager
+    from backend.sentiment_analyzer import analyze_query_sentiment_async
 except ImportError:
     from decorators import (
         boss, discovery_agent, integrity_guardian, gap_analyst,
@@ -26,6 +27,7 @@ except ImportError:
     )
     from rag_engine import rag_store
     from llm_manager import llm_manager
+    from sentiment_analyzer import analyze_query_sentiment_async
 
 # In-memory storage of the most recent research result for instant UI recovery
 latest_research_payload: Optional[Dict[str, Any]] = None
@@ -35,7 +37,10 @@ latest_research_payload: Optional[Dict[str, Any]] = None
 # ─────────────────────────────────────────────────────────────────────────────
 
 @boss(name="The_Boss", role="Executive Research Director", desk_id=0, avatar="👔")
-async def boss_decompose_and_plan(user_query: str) -> Dict[str, str]:
+async def boss_decompose_and_plan(
+    user_query: str,
+    sentiment_analysis: Optional[Dict[str, Any]] = None,
+) -> Dict[str, str]:
     """Boss analyzes directive, auto-scans local/cloud AI engines, indexes sources, and dispatches parallel briefs."""
     # Ensure Ollama & active provider pool are scanned before dispatching
     if not llm_manager.ollama_state.get("installed") and llm_manager.ollama_state.get("status_label") == "Not scanned yet":
@@ -46,6 +51,23 @@ async def boss_decompose_and_plan(user_query: str) -> Dict[str, str]:
         f"SmartManager [{llm_manager.strategy}] active pool: {', '.join(pool_ids)}"
         if pool_ids else "Deterministic Offline Fallback Engine (add API key or pull Ollama model for live AI synthesis)"
     )
+
+    sa = sentiment_analysis or {}
+    lens_note = sa.get("research_lens", "")
+    if sa:
+        await event_bus.emit(AgentEvent(
+            agent_id="The_Boss",
+            status="thinking",
+            action_log=(
+                f"[SENTIMENT] Raw: '{sa.get('raw_query', user_query)}' | "
+                f"Feeling: {sa.get('sentiment_label', 'Analytical')} ({sa.get('polarity', 'neutral')}) | "
+                f"Clean Topic: '{user_query}'"
+            ),
+            desk_id=0,
+            progress=15.0,
+            overall_progress=7.0,
+            data={"sentiment_analysis": sa},
+        ))
 
     await event_bus.emit(AgentEvent(
         agent_id="The_Boss",
@@ -68,9 +90,10 @@ async def boss_decompose_and_plan(user_query: str) -> Dict[str, str]:
     }
 
     if llm_manager.has_active_engine():
+        lens_clause = f'\nUser Intent Lens: "{lens_note}"' if lens_note else ""
         plan_json, plan_meta = await llm_manager.generate_json(
             prompt=(
-                f'Decompose the research query "{user_query}" into targeted multi-agent tasks.\n'
+                f'Decompose the clean research topic "{user_query}" into targeted multi-agent tasks.{lens_clause}\n'
                 f'Return JSON with:\n'
                 f'- "search_keywords": 3 to 5 concise technical search keywords (no punctuation)\n'
                 f'- "Dr_Arxiv": focused academic literature prompt\n'
@@ -394,7 +417,8 @@ def build_17_part_academic_dossier(
     audit_verdict: Dict[str, Any],
     reproducibility_cards: List[Dict[str, Any]],
     contradictions: List[Dict[str, Any]],
-    claims: List[Dict[str, Any]]
+    claims: List[Dict[str, Any]],
+    sentiment_analysis: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, List[Dict[str, Any]]]:
     """
     Constructs an exhaustive, high-depth 17-part academic research dossier (850-950+ words across all major sections).
@@ -408,6 +432,20 @@ def build_17_part_academic_dossier(
     
     sections = []
 
+    sentiment_block = ""
+    if sentiment_analysis:
+        raw_q = sentiment_analysis.get("raw_query", topic)
+        s_label = sentiment_analysis.get("sentiment_label", "Analytical / Direct Inquiry")
+        s_pol = sentiment_analysis.get("polarity", "neutral")
+        s_feel = sentiment_analysis.get("clarified_feeling", "")
+        s_lens = sentiment_analysis.get("research_lens", "")
+        sentiment_block = (
+            f"- **Original Prompt:** {raw_q}\n"
+            f"- **Clarified User Sentiment & Tone:** {s_label} ({s_pol})\n"
+            f"- **Clarified User Need:** {s_feel}\n"
+            f"- **Applied Research Focus:** {s_lens}\n"
+        )
+
     # ─────────────────────────────────────────────────────────────────────────
     # 1. TITLE & DOCUMENT CLASSIFICATION (~150 words)
     # ─────────────────────────────────────────────────────────────────────────
@@ -415,7 +453,7 @@ def build_17_part_academic_dossier(
     p1_content = f"""# {p1_title}
 
 - **Primary Investigation Subject:** {topic}
-- **Document Classification:** Autonomous Multi-Agent Evidence Intelligence Report
+{sentiment_block}- **Document Classification:** Autonomous Multi-Agent Evidence Intelligence Report
 - **Investigation Framework:** Hybrid Dense-Lexical RRF (FAISS + BM25Okapi) with Article 13 Provenance
 - **Reporting Date:** {datetime.now().strftime("%B %Y")}
 - **Lead Directing Agent:** The Boss (@boss, Desk 0)
@@ -1520,6 +1558,7 @@ async def build_17_part_academic_dossier_async(
     contradictions: List[Dict[str, Any]],
     claims: List[Dict[str, Any]],
     acad_summary: str = "",
+    sentiment_analysis: Optional[Dict[str, Any]] = None,
 ) -> Tuple[str, List[Dict[str, Any]], List[Dict[str, Any]]]:
     """
     Hybrid Dossier Builder:
@@ -1537,6 +1576,7 @@ async def build_17_part_academic_dossier_async(
         reproducibility_cards=reproducibility_cards,
         contradictions=contradictions,
         claims=claims,
+        sentiment_analysis=sentiment_analysis,
     )
 
     batch_routes: List[Dict[str, Any]] = []
@@ -1557,7 +1597,15 @@ async def build_17_part_academic_dossier_async(
         for c in contradictions[:4]
     )
     repro_mean = round(sum(r.get("total_score", 80) for r in reproducibility_cards) / max(len(reproducibility_cards), 1))
+    sa_ctx = ""
+    if sentiment_analysis:
+        sa_ctx = (
+            f"User Sentiment & Intent: {sentiment_analysis.get('sentiment_label', '')} — "
+            f"{sentiment_analysis.get('clarified_feeling', '')} "
+            f"(Research Focus: {sentiment_analysis.get('research_lens', '')})\n"
+        )
     grounding_ctx = (
+        f"{sa_ctx}"
         f"Academic Summary: {acad_summary[:400]}\n"
         f"Mean Reproducibility Score: {repro_mean}/100 across {len(reproducibility_cards)} audited works.\n"
         f"Retraction Audit: {audit_verdict.get('safe_to_cite_count', 0)} safe, {audit_verdict.get('red_flags_caught', 0)} quarantined.\n"
@@ -1657,13 +1705,17 @@ async def build_17_part_academic_dossier_async(
     return full_markdown, sections, batch_routes
 
 
-async def run_full_office_research(user_query: str) -> Dict[str, Any]:
-    """Coordinates The Boss -> 5 Parallel Specialized Agents -> Distributed Multi-Provider Dossier Synthesis."""
+async def run_full_office_research(
+    user_query: str,
+    sentiment_analysis: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Coordinates Sentiment Decomposition -> The Boss -> 5 Parallel Specialized Agents -> Distributed Multi-Provider Dossier Synthesis."""
     global latest_research_payload
-    topic = user_query.strip()
+    sa = sentiment_analysis or await analyze_query_sentiment_async(user_query)
+    topic = (sa.get("clean_topic") or user_query).strip()
 
-    # 1. Boss decomposes topic & scans AI engines + indexes sources
-    subtasks = await boss_decompose_and_plan(topic)
+    # 1. Boss decomposes clean topic & scans AI engines + indexes sources
+    subtasks = await boss_decompose_and_plan(topic, sentiment_analysis=sa)
 
     # 2. Parallel Workers Start: Dr_Arxiv and Data_Dex first to retrieve topic chunks
     acad_task = academic_discovery_worker(subtasks["Dr_Arxiv"], topic)
@@ -1711,11 +1763,14 @@ async def run_full_office_research(user_query: str) -> Dict[str, Any]:
         contradictions=contradictions,
         claims=claims,
         acad_summary=acad_res.get("summary", ""),
+        sentiment_analysis=sa,
     )
 
     llm_telemetry = llm_manager.get_status()
     final_payload = {
         "query": topic,
+        "raw_query": sa.get("raw_query", user_query.strip()),
+        "sentiment_analysis": sa,
         "dossier": dossier_text,
         "dossier_sections": dossier_sections,
         "citations": citations,
