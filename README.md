@@ -388,7 +388,8 @@ Click **`AI: Setup API / Ollama`** in the top-right titlebar at any time to revi
 
 | Method | Endpoint | Description |
 | :--- | :--- | :--- |
-| `POST` | `/api/research` | Dispatches an autonomous research inquiry. Accepts `{"query": "string"}`. |
+| `POST` | `/api/research/analyze` | Pre-flight query sentiment, feeling, and core subject decomposition before search dispatch. |
+| `POST` | `/api/research` | Dispatches an autonomous research inquiry (pauses with `needs_confirmation` unless confirmed). |
 | `GET` | `/api/office/events` | Real-time Server-Sent Events (SSE) stream broadcasting live agent progress and routing updates. |
 | `GET` | `/api/research/latest` | Retrieves the cached payload of the most recently synthesized research dossier. |
 | `POST` | `/api/ingest` | Ingests custom user-provided documents into the vector index. Accepts `doc_id`, `title`, and `content`. |
@@ -421,11 +422,12 @@ Autonomous-Research-Agent/
 |   |-- llm_manager.py         # Ollama auto-discovery, multi-API auth & Smart Load Balancer
 |   |-- paths.py               # Install/bundle-safe OS data dir, .env & asset path resolution
 |   |-- rag_engine.py          # Multi-platform ingestion, FAISS, BM25, RRF, Retraction & Gap engines
+|   |-- sentiment_analyzer.py  # Query sentiment, intent clarification & wrapper removal
 |   `-- server.py              # FastAPI server, REST routes, startup discovery & SSE stream
 |-- frontend/
-|   |-- index.html             # Single-page UI with AI Engines modal & streaming PTY terminal
+|   |-- index.html             # Single-page UI with AI Engines & Sentiment modals + PTY terminal
 |   |-- style.css              # Typography, layout, split-view dossier & modal styles
-|   |-- app.js                 # SSE consumer, link placeholder parser & AI Engine UI controller
+|   |-- app.js                 # SSE consumer, sentiment confirmation flow & UI controller
 |   |-- office-canvas.js       # HTML5 canvas 2D office floor manager
 |   |-- sprite-engine.js       # Sprite pathfinding, animations, and desk coordinates
 |   `-- assets/                # Tileset textures, floor maps, and icon fonts
@@ -433,11 +435,12 @@ Autonomous-Research-Agent/
 |   |-- build_desktop.py       # Cross-platform PyInstaller bundle builder
 |   `-- desktop_entry.py       # Frozen application launcher script
 |-- tests/
-|   |-- test_agent_pipeline.py   # 17-part dossier synthesis & reproducibility scoring checks
-|   |-- test_baseline_health.py  # Hybrid RAG dedup & core FastAPI endpoint checks
-|   |-- test_llm_manager.py      # Ollama ranker, secret masking & 429 failover checks
-|   |-- test_packaging_paths.py  # Path isolation, port fallback, launcher & build_desktop checks
-|   `-- test_server_llm_api.py   # /api/llm/* REST route checks
+|   |-- test_agent_pipeline.py     # 17-part dossier synthesis & reproducibility scoring checks
+|   |-- test_baseline_health.py    # Hybrid RAG dedup & core FastAPI endpoint checks
+|   |-- test_llm_manager.py        # Ollama ranker, secret masking & 429 failover checks
+|   |-- test_packaging_paths.py    # Path isolation, port fallback, launcher & build_desktop checks
+|   |-- test_sentiment_analyzer.py # Query sentiment stripping, confirmation & dossier title checks
+|   `-- test_server_llm_api.py     # /api/llm/* REST route checks
 |-- Dockerfile                 # Containerized production build with /app/data volume
 |-- docker-compose.yml         # Compose stack bridging host Ollama & persistent volume
 |-- .dockerignore              # Container build context exclusions
@@ -474,7 +477,7 @@ Transitioning from proprietary cloud-hosted API services to self-hosted, quantiz
 
 ## 12. Verification and Testing
 
-Run the 16-test cross-platform unittest suite locally:
+Run the 23-test cross-platform unittest suite locally:
 ```bash
 python -m unittest discover -s tests -v
 ```

@@ -19,6 +19,7 @@ try:
     from backend.agents import run_full_office_research
     from backend.llm_manager import llm_manager
     from backend.paths import get_frontend_dir
+    from backend.sentiment_analyzer import analyze_query_sentiment_async, strip_conversational_wrappers
 except ImportError:
     APP_VERSION = "1.2.0"
     from decorators import event_bus, registry
@@ -26,6 +27,7 @@ except ImportError:
     from agents import run_full_office_research
     from llm_manager import llm_manager
     from paths import get_frontend_dir
+    from sentiment_analyzer import analyze_query_sentiment_async, strip_conversational_wrappers
 
 
 @asynccontextmanager
@@ -50,8 +52,14 @@ app.add_middleware(
 
 FRONTEND_DIR = str(get_frontend_dir())
 
+class AnalyzeQueryRequest(BaseModel):
+    query: str
+
 class ResearchRequest(BaseModel):
     query: str
+    clean_topic: Optional[str] = None
+    sentiment_analysis: Optional[Dict[str, Any]] = None
+    confirmed: bool = False
 
 class IngestRequest(BaseModel):
     doc_id: str
@@ -118,14 +126,49 @@ async def stream_office_events(request: Request):
 # 2. Research Trigger & Latest Endpoint
 # ─────────────────────────────────────────────────────────────────────────────
 
+@app.post("/api/research/analyze")
+async def analyze_research_query(req: AnalyzeQueryRequest):
+    query = req.query.strip()
+    if not query:
+        return {"error": "Query cannot be empty"}
+    return await analyze_query_sentiment_async(query)
+
 @app.post("/api/research")
 async def trigger_research(req: ResearchRequest, background_tasks: BackgroundTasks):
     query = req.query.strip()
     if not query:
         return {"error": "Query cannot be empty"}
-    # Run pipeline in background task so UI immediately sees the event stream
-    background_tasks.add_task(run_full_office_research, query)
-    return {"status": "started", "query": query}
+
+    sa = dict(req.sentiment_analysis) if isinstance(req.sentiment_analysis, dict) else await analyze_query_sentiment_async(query)
+    if req.clean_topic and req.clean_topic.strip():
+        recleaned = strip_conversational_wrappers(req.clean_topic.strip())
+        resolved_topic = recleaned["clean_topic"] or req.clean_topic.strip()
+        sa["clean_topic"] = resolved_topic
+        sa["has_valid_subject"] = bool(resolved_topic)
+
+    if (sa.get("needs_confirmation") or not sa.get("has_valid_subject")) and not req.confirmed:
+        return {
+            "status": "needs_confirmation",
+            "query": query,
+            "sentiment_analysis": sa,
+        }
+
+    clean_topic = (sa.get("clean_topic") or "").strip()
+    if not sa.get("has_valid_subject") or not clean_topic:
+        return {
+            "status": "needs_clarification",
+            "error": "No concrete research subject found — please enter the topic you want investigated.",
+            "sentiment_analysis": sa,
+        }
+
+    # Run pipeline in background task using only the verified clean subject + sentiment lens
+    background_tasks.add_task(run_full_office_research, clean_topic, sa)
+    return {
+        "status": "started",
+        "query": clean_topic,
+        "raw_query": query,
+        "sentiment_analysis": sa,
+    }
 
 @app.get("/api/research/latest")
 async def get_latest_research():

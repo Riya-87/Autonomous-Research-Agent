@@ -2225,3 +2225,73 @@ input, textarea {
   flex-direction: column;
   gap: 3px;
 }
+
+/* ── Query Sentiment & Intent Clarification UI ── */
+.sentiment-modal-window {
+  width: min(640px, 95vw);
+}
+
+.sentiment-summary-banner {
+  background: #FFFDF8;
+  border: 1.5px solid var(--cth-ink-900);
+  border-left: 5px solid var(--cth-ink-900);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  box-shadow: 2px 2px 0 rgba(26, 19, 32, 0.12);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sentiment-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.sentiment-pill {
+  font-family: var(--cth-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border: 1px solid var(--cth-ink-900);
+  border-radius: 2px;
+  text-transform: uppercase;
+}
+
+.sentiment-pill.neutral { background: var(--cth-cream-200); color: var(--cth-ink-900); }
+.sentiment-pill.positive { background: var(--cth-mint-light); color: var(--cth-green-dark); }
+.sentiment-pill.negative { background: var(--cth-red-light); color: var(--cth-red-dark); }
+.sentiment-pill.mixed { background: var(--cth-lemon); color: var(--cth-ink-900); }
+
+.sentiment-cue-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.sentiment-cue-chip {
+  font-family: var(--cth-font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  background: var(--cth-cream-100);
+  border: 1px solid var(--cth-ink-300);
+  border-radius: 2px;
+}
+
+.sentiment-topic-input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sentiment-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
