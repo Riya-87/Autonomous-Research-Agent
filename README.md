@@ -1,6 +1,21 @@
 # Autonomous Multi-Agent Research and Scientific Intelligence Hive
 
+[![CI Validation Pipeline](https://github.com/codexboy0417/Autonomous-Research-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/codexboy0417/Autonomous-Research-Agent/actions/workflows/ci.yml)
+[![Release v1.2.0](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/tag/v1.2.0)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB)](pyproject.toml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](#13-citation-and-license)
+
 An autonomous, multi-agent research intelligence platform designed to replace ungrounded, hallucinating monolithic AI systems with a deterministic, verified multi-agent collaborative hive. The system conducts automated discovery across academic preprints, peer-reviewed journals, open-source repositories, and official technical documentation, enforcing real-time retraction screening, 5-factor explainable reproducibility auditing, empirical contradiction mapping, and EU AI Act Article 13 cryptographic provenance.
+
+### Release v1.2.0 Quick Downloads
+
+| Platform / Format | Artifact / Command | Notes |
+| :--- | :--- | :--- |
+| **Windows (Desktop)** | [ResearchHive-Windows-x64.zip](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/download/v1.2.0/ResearchHive-Windows-x64.zip) | Extract folder and launch `ResearchHive.exe` |
+| **macOS (Desktop)** | [ResearchHive-macOS.dmg](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/download/v1.2.0/ResearchHive-macOS.dmg) | Open DMG and move `ResearchHive.app` to Applications |
+| **Python CLI (`pipx`)** | `pipx install git+https://github.com/codexboy0417/Autonomous-Research-Agent.git` | Installs global `research-hive` command |
+| **Python Wheel** | [autonomous_research_hive-1.2.0-py3-none-any.whl](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/download/v1.2.0/autonomous_research_hive-1.2.0-py3-none-any.whl) | Install with `pip install <wheel>` |
+| **Docker** | `docker compose up --build` | Persistent `/app/data` volume + host Ollama bridge |
 
 ---
 
@@ -317,9 +332,9 @@ Installed and frozen builds automatically store `.env` credentials and `llm_pref
 - Custom override: set `RESEARCH_HIVE_HOME=/custom/data/path`
 
 ### Option B: Standalone Desktop Application (Windows / macOS)
-Pre-built desktop bundles are generated automatically by `.github/workflows/release.yml` on release tags or manual workflow dispatch:
-- Windows: extract `ResearchHive-Windows-x64.zip` and run `ResearchHive.exe`
-- macOS: open `ResearchHive-macOS.dmg` and drag `ResearchHive.app` to Applications
+Download the latest pre-built desktop bundles from **[GitHub Release v1.2.0](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/tag/v1.2.0)** (automatically built by `.github/workflows/release.yml`):
+- Windows: download [ResearchHive-Windows-x64.zip](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/download/v1.2.0/ResearchHive-Windows-x64.zip), extract the `ResearchHive/` folder, and run `ResearchHive.exe`
+- macOS: download [ResearchHive-macOS.dmg](https://github.com/codexboy0417/Autonomous-Research-Agent/releases/download/v1.2.0/ResearchHive-macOS.dmg) and drag `ResearchHive.app` to Applications
 
 To build a standalone bundle locally:
 ```bash
@@ -417,7 +432,12 @@ Autonomous-Research-Agent/
 |-- packaging/
 |   |-- build_desktop.py       # Cross-platform PyInstaller bundle builder
 |   `-- desktop_entry.py       # Frozen application launcher script
-|-- tests/                     # Cross-platform unittest suite executed in CI
+|-- tests/
+|   |-- test_agent_pipeline.py   # 17-part dossier synthesis & reproducibility scoring checks
+|   |-- test_baseline_health.py  # Hybrid RAG dedup & core FastAPI endpoint checks
+|   |-- test_llm_manager.py      # Ollama ranker, secret masking & 429 failover checks
+|   |-- test_packaging_paths.py  # Path isolation, port fallback, launcher & build_desktop checks
+|   `-- test_server_llm_api.py   # /api/llm/* REST route checks
 |-- Dockerfile                 # Containerized production build with /app/data volume
 |-- docker-compose.yml         # Compose stack bridging host Ollama & persistent volume
 |-- .dockerignore              # Container build context exclusions
@@ -454,14 +474,14 @@ Transitioning from proprietary cloud-hosted API services to self-hosted, quantiz
 
 ## 12. Verification and Testing
 
-Run the cross-platform test suite locally:
+Run the 16-test cross-platform unittest suite locally:
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-Validate backend bytecode compilation and frontend syntax:
+Validate backend and packaging bytecode compilation and frontend syntax:
 ```bash
-python -m compileall -q backend/
+python -m compileall -q backend packaging
 node --check frontend/app.js
 ```
 
